@@ -1,10 +1,20 @@
 const express = require("express");
+const { limiter, byUser } = require("../services/rateLimit");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const storage = require("../services/storage");
 const { sendPushToAll } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
 const router = express.Router();
+
+// One account cannot flood the feed (every post is pushed to everyone).
+const postLimiter = limiter({
+    name: "post-create",
+    windowMs: 60 * 60 * 1000,
+    max: 20,
+    keyGenerator: byUser,
+    message: { error: "Trop de publications, réessayez plus tard." },
+});
 
 const ALLOWED_REACTIONS = ["like", "haha", "dislike", "sad"];
 const MAX_TITLE = 150;
@@ -173,7 +183,7 @@ const requireAnnouncement = requirePermission("post:create:announcement", "post"
 });
 
 // POST /posts - create post or announcement
-router.post("/", auth, storage.many("files"), requirePermission("post:create", "post"), requireAnnouncement, async (req, res) => {
+router.post("/", auth, postLimiter, storage.many("files"), requirePermission("post:create", "post"), requireAnnouncement, async (req, res) => {
     const content = req.body.content?.trim();
     const title = req.body.title?.trim() || null;
     const type = req.body.type === "announcement" ? "announcement" : "post";

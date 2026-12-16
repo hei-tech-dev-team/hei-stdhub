@@ -7,7 +7,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
 const { warnOrExitOnLeakedSecrets } = require("./services/leakedSecrets");
-const rateLimit = require("express-rate-limit");
+const { limiter } = require("./services/rateLimit");
 const jwt = require("jsonwebtoken");
 const { verifyAccessToken } = require("./services/tokenAuth");
 const { can } = require("../shared/permissions");
@@ -53,12 +53,11 @@ app.use((req, res, next) => {
 });
 
 // Rate limiting — disabled during tests
-const loginLimiter = rateLimit({
+const loginLimiter = limiter({
+  name: "auth-ip",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 20,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
-  standardHeaders: true,
-  legacyHeaders: false,
 });
 
 // Allowed browser origins come from the environment only: CLIENT_URL plus the

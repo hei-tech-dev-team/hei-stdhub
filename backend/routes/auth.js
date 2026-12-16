@@ -4,8 +4,8 @@ const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
 const jwt = require("jsonwebtoken");
-const rateLimit = require("express-rate-limit");
-const { ipKeyGenerator } = rateLimit;
+const { ipKeyGenerator } = require("express-rate-limit");
+const { limiter } = require("../services/rateLimit");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
@@ -116,6 +116,17 @@ const router = express.Router();
 
 const makeToken = signAccessToken;
 
+// Failed logins per account, whatever the IP (#136): stops a distributed
+// password guess on one ref. Successful logins are not counted.
+const loginAccountLimiter = limiter({
+  name: "login-account",
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => String(req.body?.ref || "").trim().toUpperCase() || ipKeyGenerator(req.ip),
+  message: { error: "Trop de tentatives sur ce compte, réessayez dans 15 minutes." },
+});
+
 const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
 
 // Hash bcrypt factice : comparé quand la référence n'existe pas, pour que le
@@ -125,7 +136,8 @@ const DUMMY_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy
 const hashResetToken = (token) =>
   crypto.createHash("sha256").update(token).digest("hex");
 
-const resetPasswordLimiter = rateLimit({
+const resetPasswordLimiter = limiter({
+  name: "reset-password",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 6,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
@@ -345,7 +357,7 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
   }
 });
 
-router.post("/login", maxLength({ ref: 20, password: 128 }), async (req, res) => {
+router.post("/login", maxLength({ ref: 20, password: 128 }), loginAccountLimiter, async (req, res) => {
   const { ref, password } = req.body;
   if (!ref || !password)
     return res.status(400).json({ error: "Référence et mot de passe requis." });
@@ -400,7 +412,8 @@ router.post("/login", maxLength({ ref: 20, password: 128 }), async (req, res) =>
   }
 });
 
-const forgotPasswordLimiter = rateLimit({
+const forgotPasswordLimiter = limiter({
+  name: "forgot-password",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 4,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
@@ -512,16 +525,25 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
 });
 
 // Forgot password — step 2: verify the 6-character code
-const verifyCodeLimiter = rateLimit({
+// The email-keyed limiter stops code guessing on one account; this one stops
+// a single client from cycling through many emails (M-04).
+const verifyCodeIpLimiter = limiter({
+  name: "verify-code-ip",
+  windowMs: 5 * 60 * 1000,
+  max: process.env.NODE_ENV === "test" ? 10000 : 20,
+});
+
+const verifyCodeLimiter = limiter({
+  name: "verify-code-email",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 6,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || ipKeyGenerator(req),
+  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || ipKeyGenerator(req.ip),
 });
 
-router.post("/forgot-password/verify-code", verifyCodeLimiter, async (req, res) => {
+router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimiter, async (req, res) => {
   const { email, code } = req.body;
   if (!email || !code)
     return res.status(400).json({ error: "Email et code requis." });

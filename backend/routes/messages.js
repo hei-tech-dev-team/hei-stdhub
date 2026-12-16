@@ -12,24 +12,26 @@ const router = express.Router();
 
 // ownership context helper for delete on :id (sender only)
 
-const rateLimit = require("express-rate-limit");
+const { limiter, byUser } = require("../services/rateLimit");
 
-const reactionsLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
+const reactionsLimiter = limiter({ name: "reactions", windowMs: 60 * 1000, max: 30 });
+
+const uploadLimiter = limiter({
+  name: "chat-upload",
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  keyGenerator: byUser,
+  message: { error: "Trop de fichiers envoyés, réessayez plus tard." },
 });
 
 // Per-user cap on global chat messages (#188): one global message fans out
 // to every socket, so a single account must not be able to flood it.
-const globalMessageLimiter = rateLimit({
+const globalMessageLimiter = limiter({
+  name: "global-message",
   windowMs: 60 * 1000,
   max: 30,
-  keyGenerator: (req) => `user:${req.user.id}`,
+  keyGenerator: byUser,
   skip: (req) => !req.body?.is_global,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Trop de messages dans le chat global, ralentissez." },
 });
 
@@ -561,7 +563,7 @@ router.delete("/:id", auth, requirePermission("message:delete", "message"), asyn
 });
 
 // Upload a file to Cloudinary (or local disk) for chat sharing
-router.post("/upload", auth, requirePermission("message:attachment", "message"), storage.single("file"), async (req, res) => {
+router.post("/upload", auth, requirePermission("message:attachment", "message"), uploadLimiter, storage.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Fichier requis." });
   try {
     const f = await storage.saveFile(req.file, "chat");
