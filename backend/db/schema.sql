@@ -148,6 +148,7 @@ CREATE TABLE IF NOT EXISTS suggestions (
   anonyme       BOOLEAN NOT NULL DEFAULT FALSE,
   statut        VARCHAR(20) NOT NULL DEFAULT 'recu',
   justification TEXT NULL,
+  archived_at   TIMESTAMP NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
 );

@@ -164,6 +164,8 @@ const ensureIndexes = async () => {
   }
 
   try {
+    // Processed suggestions are archived, never deleted (database/migration_suggestions_archive.sql).
+    await pool.query(`ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP NULL`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_suggestions_statut ON suggestions(statut)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_suggestions_student ON suggestions(student_id)`);
   } catch (err) {
