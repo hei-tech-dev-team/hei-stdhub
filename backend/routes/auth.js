@@ -6,6 +6,7 @@ const fs = require("fs");
 const jwt = require("jsonwebtoken");
 const { ipKeyGenerator } = require("express-rate-limit");
 const { limiter } = require("../services/rateLimit");
+const { logAdminAction } = require("../services/auditLog");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
@@ -118,16 +119,50 @@ const makeToken = signAccessToken;
 
 // Failed logins per account, whatever the IP (#136): stops a distributed
 // password guess on one ref. Successful logins are not counted.
+const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
+
+// Members sign in with their school ref, email or pseudo (#182).
+const LOGIN_FIELDS = `id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
+              token_version, must_change_password`;
+const findLoginUser = async (identifier) => {
+  const value = String(identifier || "").trim();
+  if (!value) return null;
+  const where = value.includes("@")
+    ? ["lower(email) = lower($1)", value]
+    : REF_FORMAT.test(value.toUpperCase())
+      ? ["ref = $1", value.toUpperCase()]
+      : ["lower(pseudo) = lower($1)", value];
+  const { rows } = await db.query(`SELECT ${LOGIN_FIELDS} FROM users WHERE ${where[0]}`, [where[1]]);
+  return rows[0] || null;
+};
+
+// Failed logins per account, whatever the IP or the identifier used: the key
+// is the resolved account, so switching between ref, email and pseudo does
+// not reset the budget. Successful logins are not counted (#136, #182).
+const LOGIN_MAX_FAILURES = 10;
 const loginAccountLimiter = limiter({
   name: "login-account",
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: LOGIN_MAX_FAILURES,
   skipSuccessfulRequests: true,
-  keyGenerator: (req) => String(req.body?.ref || "").trim().toUpperCase() || ipKeyGenerator(req.ip),
+  keyGenerator: async (req) => {
+    req.loginUser = await findLoginUser(req.body?.ref);
+    if (req.loginUser) return `user:${req.loginUser.id}`;
+    return `unknown:${String(req.body?.ref || "").trim().toLowerCase() || ipKeyGenerator(req.ip)}`;
+  },
+  handler: async (req, res, next, options) => {
+    if (req.rateLimit.used === options.limit + 1)
+      await logAdminAction(req, "auth.login.locked", req.loginUser?.id ?? null, { identifier: String(req.body?.ref || "").slice(0, 150) });
+    res.status(options.statusCode).json(options.message);
+  },
   message: { error: "Trop de tentatives sur ce compte, réessayez dans 15 minutes." },
 });
 
-const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
+// Progressive delay before answering after a few failures, same for known and
+// unknown accounts so timing reveals nothing.
+const LOGIN_DELAY_STEP_MS = process.env.NODE_ENV === "test" ? 5 : 500;
+const loginDelay = (used) =>
+  new Promise((r) => setTimeout(r, Math.min(Math.max(used - 3, 0) * LOGIN_DELAY_STEP_MS, 8 * LOGIN_DELAY_STEP_MS)));
 
 // Hash bcrypt factice : comparé quand la référence n'existe pas, pour que le
 // temps de réponse ne révèle pas l'existence du compte (anti-énumération).
@@ -357,33 +392,20 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
   }
 });
 
-router.post("/login", maxLength({ ref: 20, password: 128 }), loginAccountLimiter, async (req, res) => {
+router.post("/login", maxLength({ ref: 150, password: 128 }), loginAccountLimiter, async (req, res) => {
   const { ref, password } = req.body;
   if (!ref || !password)
-    return res.status(400).json({ error: "Référence et mot de passe requis." });
-  if (ref.includes("@"))
-    return res.status(400).json({ error: "Veuillez entrer votre référence, pas votre email." });
-
-  const refUpper = String(ref).trim().toUpperCase();
-  if (!REF_FORMAT.test(refUpper))
-    return res.status(400).json({ error: "Format de référence invalide." });
+    return res.status(400).json({ error: "Identifiant et mot de passe requis." });
 
   try {
-    const { rows } = await db.query(
-      `SELECT id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
-              token_version, must_change_password
-       FROM users WHERE ref=$1`,
-      [refUpper],
-    );
-
-    if (!rows.length) {
-      await bcrypt.compare(password, DUMMY_HASH);
-      return res.status(401).json({ error: "Référence ou mot de passe incorrect." });
+    await loginDelay(req.rateLimit?.used ?? 0);
+    const user = req.loginUser;
+    // Same message, status and bcrypt cost whether the account exists or not.
+    const valid = await bcrypt.compare(String(password), user?.password || DUMMY_HASH);
+    if (!user || !valid) {
+      await logAdminAction(req, "auth.login.failed", user?.id ?? null, { identifier: String(ref).slice(0, 150) });
+      return res.status(401).json({ error: "Identifiant ou mot de passe incorrect." });
     }
-
-    const user = rows[0];
-    if (!(await bcrypt.compare(password, user.password)))
-      return res.status(401).json({ error: "Référence ou mot de passe incorrect." });
 
     const isFirstLogin = user.first_login;
     if (isFirstLogin) {
@@ -494,8 +516,8 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
       [email],
     );
 
-    if (!rows.length)
-      return res.json({ message: "Si un compte existe, un code vous sera envoye." });
+    const generic = { message: "Si un compte existe, un code vous sera envoye." };
+    if (!rows.length) return res.json(generic);
 
     const user = rows[0];
     const code = generateResetCode();
@@ -517,7 +539,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
       type: "reset-code",
     }).catch((err) => console.error("sendPushToUser error (auth):", err?.message));
 
-    res.json({ message: "Code de verification envoye." });
+    res.json(generic);
   } catch (err) {
     console.error("forgot-password error:", err?.message || err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -555,10 +577,8 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
       "SELECT id FROM users WHERE email=$1",
       [email.trim().toLowerCase()],
     );
-    if (!users.length)
-      return res.status(404).json({ error: "Aucun compte trouve avec cet email." });
-
-    const userId = users[0].id;
+    // Unknown email and wrong code get the same answer (M-02).
+    const userId = users[0]?.id ?? null;
     const codeHash = hashResetToken(sanitizedCode);
 
     const { rows: tokens } = await db.query(

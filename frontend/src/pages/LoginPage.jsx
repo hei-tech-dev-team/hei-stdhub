@@ -20,15 +20,11 @@ export default function LoginPage() {
       setError("Veuillez remplir tous les champs.");
       return;
     }
-    if (form.ref.includes("@")) {
-      setError("Inserer votre reference etudiante ou enseignante.");
-      return;
-    }
 
     setLoading(true);
     setError("");
     try {
-      await login(form.ref.trim().toUpperCase(), form.password);
+      await login(form.ref.trim(), form.password);
       navigate("/");
     } catch (err) {
       setError(
@@ -63,15 +59,17 @@ export default function LoginPage() {
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div>
-          <label className="auth-label">Référence</label>
+          <label className="auth-label" htmlFor="login-identifier">Référence, email ou pseudo</label>
           <div className="relative">
             <User
               size={15}
               className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
             />
             <input
+              id="login-identifier"
+              autoComplete="username"
               className="input-field pl-10"
-              placeholder="STD25XXX, PROF001..."
+              placeholder="STD25XXX, hei.prenom@gmail.com, pseudo..."
               value={form.ref}
               onChange={(e) => {
                 set("ref", e.target.value);

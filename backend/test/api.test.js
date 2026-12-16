@@ -44,14 +44,14 @@ describe("AUTH", () => {
       .post("/api/auth/login")
       .send({ ref: "STD99999", password: "test" });
     expect(res.status).to.equal(401);
-    expect(res.body).to.have.property("error", "Référence ou mot de passe incorrect.");
+    expect(res.body).to.have.property("error", "Identifiant ou mot de passe incorrect.");
   });
 
-  it("LOGIN format de référence invalide → 400", async () => {
+  it("LOGIN identifiant inconnu → 401 générique", async () => {
     const res = await agent
       .post("/api/auth/login")
       .send({ ref: "INCONNU999", password: "test" });
-    expect(res.status).to.equal(400);
+    expect(res.status).to.equal(401);
   });
 
   it("LOGIN champs manquants → 400", async () => {
@@ -106,11 +106,11 @@ describe("AUTH", () => {
     expect(res.body).to.have.property("error", "Email et code requis.");
   });
 
-  it("POST /auth/forgot-password/verify-code avec email inconnu → 404", async () => {
+  it("POST /auth/forgot-password/verify-code avec email inconnu → même 400 qu'un code faux", async () => {
     const res = await agent
       .post("/api/auth/forgot-password/verify-code")
       .send({ email: "inconnu@test.com", code: "ABC123" });
-    expect(res.status).to.equal(404);
+    expect(res.status).to.equal(400);
     expect(res.body).to.have.property("error");
   });
 
@@ -133,7 +133,7 @@ describe("SÉCURITÉ — Injection SQL", () => {
     const res = await agent
       .post("/api/auth/login")
       .send({ ref: "' OR 1=1--", password: "test" });
-    expect(res.status).to.equal(400);
+    expect(res.status).to.equal(401);
   });
 
   it("Injection SQL dans password → pas de bypass", async () => {
