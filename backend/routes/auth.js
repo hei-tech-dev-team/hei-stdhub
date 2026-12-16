@@ -319,7 +319,8 @@ router.post("/register", async (req, res) => {
 
     try {
       const io = req.app.get("io");
-      if (io) io.emit("user:registered", newUser);
+      // Only the admin panel listens; the payload carries email and full name.
+      if (io) io.to("user-admins").emit("user:registered", newUser);
     } catch (_) {}
 
     res.status(201).json({ token: makeToken(newUser), user: newUser, first_login: true });

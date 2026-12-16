@@ -457,6 +457,13 @@ router.post("/global/read", auth, requirePermission("message:read", "message"), 
   }
 });
 
+// Reaction/deletion events go only to the people who can see the message.
+const emitToConversation = (io, msg, event, payload) => {
+  if (!io) return;
+  if (msg.is_global) io.to("global-chat").emit(event, payload);
+  else io.to(`user:${msg.sender_id}`).to(`user:${msg.receiver_id}`).emit(event, payload);
+};
+
 // add reaction to a message (toggle)
 router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), async (req, res) => {
   const messageId = parseInt(req.params.id);
@@ -467,6 +474,13 @@ router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message
   if (isNaN(messageId)) return res.status(400).json({ error: "messageId invalide." });
 
   try {
+    const { rows: visible } = await db.query(
+      `SELECT id, is_global, sender_id, receiver_id FROM messages
+       WHERE id = $1 AND (is_global OR sender_id = $2 OR receiver_id = $2)`,
+      [messageId, userId],
+    );
+    if (!visible.length) return res.status(404).json({ error: "Message introuvable." });
+
     const { rows: existing } = await db.query(
       `SELECT id, emoji FROM message_reactions
        WHERE message_id = $1 AND user_id = $2`,
@@ -501,8 +515,7 @@ router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message
       [messageId],
     );
 
-    const io = req.app.get("io");
-    if (io) io.emit("message:reaction", { messageId, reactions });
+    emitToConversation(req.app.get("io"), visible[0], "message:reaction", { messageId, reactions });
 
     res.json({ action, messageId, reactions });
   } catch (err) {
@@ -524,8 +537,7 @@ router.delete("/:id", auth, requirePermission("message:delete", "message"), asyn
 
     const msg = rows[0];
 
-    const io = req.app.get("io");
-    if (io) io.emit("message:deleted", {
+    emitToConversation(req.app.get("io"), msg, "message:deleted", {
       messageId: msg.id,
       isGlobal: msg.is_global,
       receiverId: msg.receiver_id,

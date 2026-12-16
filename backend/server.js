@@ -281,6 +281,7 @@ io.on("connection", (socket) => {
     socket.userId = userId;
     socket.join(`user:${userId}`);
     socket.join("global-chat");
+    if (can(socket.user, "user:list", "user")) socket.join("user-admins");
 
     // Broadcast to others only (not to self), hide developer
     if (socket.user?.role !== "developer") {
