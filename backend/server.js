@@ -1,6 +1,7 @@
 const express = require("express");
 const cors = require("cors");
 const compression = require("compression");
+const helmet = require("helmet");
 const path = require("path");
 const http = require("http");
 const { Server } = require("socket.io");
@@ -60,14 +61,20 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Allowed browser origins come from the environment only: CLIENT_URL plus the
+// optional comma-separated CORS_ORIGINS. Localhost is never allowed in production.
+const corsOrigins = [
+  process.env.CLIENT_URL,
+  ...(process.env.CORS_ORIGINS || "").split(","),
+  ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173", "http://localhost:3000"]),
+]
+  .map((o) => o?.trim())
+  .filter(Boolean);
+
 // Socket.io setup — optimized for 1000+ concurrent connections
 const io = new Server(server, {
   cors: {
-    origin: [
-      process.env.CLIENT_URL,
-      "http://localhost:5173",
-      "https://hei-stdhub.vercel.app",
-    ].filter(Boolean),
+    origin: corsOrigins,
     methods: ["GET", "POST"],
   },
   pingTimeout: parseInt(process.env.SOCKET_PING_TIMEOUT || "20000", 10),
@@ -97,14 +104,13 @@ io.use(async (socket, next) => {
 });
 
 // Middleware stack
+app.use(
+  helmet({
+    // The SPA on another origin displays images served from /uploads.
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 app.use(compression());
-
-const corsOrigins = [
-  process.env.CLIENT_URL,
-  "http://localhost:5173",
-  "http://localhost:3000",
-  "https://hei-stdhub.vercel.app",
-].filter(Boolean);
 
 app.use(
   cors({
