@@ -168,7 +168,7 @@ describe("MESSAGES — Auth & validation", () => {
       const res = await agent
         .post("/api/messages")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ content: "[FILE:test.png:http://example.com/test.png:img:1234]", is_global: true });
+        .send({ content: "[FILE:test.png:https://res.cloudinary.com/demo/image/upload/test.png:img:1234]", is_global: true });
       expect(res.status).to.equal(201);
       expect(res.body).to.have.property("id");
       expect(res.body.content).to.include("[FILE:");
@@ -178,7 +178,7 @@ describe("MESSAGES — Auth & validation", () => {
       const res = await agent
         .post("/api/messages")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ content: "[FILE:doc.pdf:http://example.com/doc.pdf:file:5678]", is_global: false, receiver_id: 1 });
+        .send({ content: "[FILE:doc.pdf:/uploads/chat/0123456789abcdef0123456789abcdef.pdf:file:5678]", is_global: false, receiver_id: 1 });
       expect(res.status).to.equal(201);
       expect(res.body).to.have.property("id");
       expect(res.body.content).to.include("[FILE:");

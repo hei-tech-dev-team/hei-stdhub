@@ -20,7 +20,6 @@ import {
 import UserAvatar from "../ui/UserAvatar";
 import { HEI_WHITE_LOGO, HEI_BLUE_LOGO } from "../../assets/logos";
 import api from "../../api/axios";
-import DOMPurify from "dompurify";
 import {
   isSameDay,
   GROUP_GAP,
@@ -628,12 +627,9 @@ function renderContent(content, onImageClick, onDelete, isOwn, onDownload, msgId
     );
   }
 
-  const clean = DOMPurify.sanitize(content);
+  // Chat text is plain text: React escapes it, no HTML is ever rendered (#139).
   return (
-    <span
-      className="break-words overflow-wrap-anywhere whitespace-pre-wrap"
-      dangerouslySetInnerHTML={{ __html: clean }}
-    />
+    <span className="break-words overflow-wrap-anywhere whitespace-pre-wrap">{content}</span>
   );
 }
 

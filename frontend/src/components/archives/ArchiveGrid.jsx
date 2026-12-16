@@ -1,3 +1,4 @@
+import { safeUrl } from "../../utils/safeUrl";
 import {
   forwardRef,
   useCallback,
@@ -335,7 +336,7 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
                 <div className={`w-9 h-9 rounded-lg ${getFileColor(s.url)} flex items-center justify-center shrink-0`}>
                   <FontAwesomeIcon icon={icon} className="text-sm" />
                 </div>
-                <a href={s.url} target="_blank" rel="noreferrer" className="flex-1 min-w-0 truncate text-sm font-medium text-navy">
+                <a href={safeUrl(s.url) ?? undefined} target="_blank" rel="noreferrer" className="flex-1 min-w-0 truncate text-sm font-medium text-navy">
                   {s.label}
                   <FontAwesomeIcon icon={faExternalLinkAlt} className="ml-1 text-gray-300 group-hover:text-gray-400 transition-all duration-200 opacity-0 group-hover:opacity-100 text-xs" />
                 </a>
