@@ -161,12 +161,15 @@ router.post("/register", async (req, res) => {
     ues,
   } = req.body;
 
-  if (!ref || !nom || !prenom || !email || !pseudo || !password)
-    return res.status(400).json({ error: "Tous les champs sont requis." });
-
   const adminUser = await tryGetAdminFromToken(req);
+  // Accounts created by an admin get a random one-time password, never one
+  // chosen in the client (it used to be a constant shipped in the bundle).
+  const adminCreated = !inviteCode && Boolean(adminUser);
+  if (!ref || !nom || !prenom || !email || !pseudo || (!password && !adminCreated))
+    return res.status(400).json({ error: "Tous les champs sont requis." });
   if (!inviteCode && !adminUser)
     return res.status(400).json({ error: "Code d'invitation requis." });
+  const temporaryPassword = adminCreated ? crypto.randomBytes(12).toString("base64url") : null;
 
   const refUpper = String(ref).trim().toUpperCase();
   const emailLower = String(email).trim().toLowerCase();
@@ -277,10 +280,10 @@ router.post("/register", async (req, res) => {
       return res.status(409).json({ error: "Pseudo déjà pris." });
     }
 
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(temporaryPassword || password, 10);
     const { rows } = await client.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, ues)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, ues, must_change_password)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
  RETURNING id, ref, nom, prenom, email, pseudo, role, ues, first_login`,
       [
         refUpper,
@@ -291,6 +294,7 @@ router.post("/register", async (req, res) => {
         hash,
         role,
         ues || [],
+        adminCreated,
       ],
     );
 
@@ -323,6 +327,10 @@ router.post("/register", async (req, res) => {
       if (io) io.to("user-admins").emit("user:registered", newUser);
     } catch (_) {}
 
+    if (adminCreated) {
+      // Shown once to the admin, who hands it over; never a session for the admin.
+      return res.status(201).json({ user: newUser, temporary_password: temporaryPassword });
+    }
     res.status(201).json({ token: makeToken(newUser), user: newUser, first_login: true });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
@@ -347,7 +355,7 @@ router.post("/login", async (req, res) => {
   try {
     const { rows } = await db.query(
       `SELECT id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
-              token_version
+              token_version, must_change_password
        FROM users WHERE ref=$1`,
       [refUpper],
     );
@@ -374,11 +382,12 @@ router.post("/login", async (req, res) => {
       developer: user.role === "developer",
     };
 
-    const { password: _, first_login: __, token_version: ___, ...safeUser } = user;
+    const { password: _, first_login: __, token_version: ___, must_change_password: mustChange, ...safeUser } = user;
     res.json({
       token: makeToken({ ...safeUser, token_version: user.token_version }),
       user: safeUser,
       first_login: isFirstLogin,
+      must_change_password: mustChange,
       access,
     });
   } catch (err) {
@@ -706,9 +715,12 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), async (r
       return res.status(404).json({ error: "Utilisateur introuvable." });
     if (!(await bcrypt.compare(current, rows[0].password)))
       return res.status(401).json({ error: "Mot de passe actuel incorrect." });
+    if (newPassword === current)
+      return res.status(400).json({ error: "Le nouveau mot de passe doit être différent." });
     const hash = await bcrypt.hash(newPassword, 10);
     const { rows: updated } = await db.query(
-      `UPDATE users SET password=$1, token_version = token_version + 1 WHERE id=$2
+      `UPDATE users SET password=$1, must_change_password = FALSE,
+              token_version = token_version + 1 WHERE id=$2
        RETURNING id, ref, role, pseudo, ues, token_version`,
       [hash, req.user.id],
     );
