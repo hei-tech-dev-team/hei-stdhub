@@ -32,6 +32,27 @@ const globalMessageLimiter = rateLimit({
   message: { error: "Trop de messages dans le chat global, ralentissez." },
 });
 
+// [FILE:name:url:type:size] attachments may only point at our own uploads:
+// Cloudinary over https or this API's /uploads (#139). The frontend filters
+// too, but other clients read the same content.
+const isTrustedAttachmentUrl = (raw) => {
+  if (raw.startsWith("/uploads/")) return true;
+  const api = process.env.PUBLIC_API_URL;
+  if (api && raw.startsWith(`${api.replace(/\/$/, "")}/uploads/`)) return true;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.hostname === "res.cloudinary.com";
+  } catch {
+    return false;
+  }
+};
+const FILE_TAG = /^\[FILE:.*?:(.+?)(?::(?:img|file)(?::\d+)?)?\]$/;
+const hasUntrustedAttachment = (content) => {
+  if (!content.includes("[FILE:")) return false;
+  const match = content.trim().match(FILE_TAG);
+  return !match || !isTrustedAttachmentUrl(match[1]);
+};
+
 const MAX_MENTIONS = 10;
 
 // Global chat pushes only the @mentioned members, never everyone (#188).
@@ -251,6 +272,8 @@ router.post("/", auth, requirePermission("message:send", "message"), globalMessa
   const { receiver_id, is_global, reply_to_id = null } = req.body;
   const content = typeof req.body.content === "string" ? req.body.content : "";
   if (!content.trim()) return res.status(400).json({ error: "Message vide." });
+  if (hasUntrustedAttachment(content))
+    return res.status(400).json({ error: "Pièce jointe invalide." });
   if (!is_global && !receiver_id)
     return res.status(400).json({ error: "Destinataire requis." });
 

@@ -20,7 +20,6 @@
     "@fortawesome/react-fontawesome": "^3.2.0",
     "@vercel/analytics": "^1.6.1",
     "axios": "^1.13.5",
-    "dompurify": "^3.3.2",
     "emoji-picker-react": "^4.19.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.14.0",

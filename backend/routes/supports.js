@@ -5,6 +5,15 @@ const requirePermission = require("../middleware/requirePermission");
 
 const router = express.Router();
 
+// Support links are rendered as href for every student: https only (#139).
+const isHttpsUrl = (value) => {
+  try {
+    return new URL(String(value)).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 // Get support links for a specific UE
 router.get("/:ue", auth, requirePermission("support:read", "support"), async (req, res) => {
   try {
@@ -25,6 +34,8 @@ router.post("/", auth, requirePermission("support:create", "support"), async (re
   const { ue, label, url } = req.body;
   if (!ue || !label || !url)
     return res.status(400).json({ error: "UE, label et URL requis." });
+  if (!isHttpsUrl(url))
+    return res.status(400).json({ error: "Le lien doit être une URL https." });
 
   try {
     const { rows } = await db.query(
