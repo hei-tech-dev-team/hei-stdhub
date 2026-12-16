@@ -52,3 +52,33 @@ describe("SUPPORTS & CUSTOM UES — authorization (#142)", () => {
     expect(res.status).to.equal(200);
   });
 });
+
+describe("CUSTOM UES — no year or level (#177)", () => {
+  let adminToken;
+
+  before(async () => {
+    adminToken = await login("ADMIN001");
+  });
+
+  it("creates a course unit from its code alone and returns no level", async () => {
+    const code = `T${String(Date.now()).slice(-6)}`;
+    const res = await request(app)
+      .post("/api/custom-ues")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ ue: code.toLowerCase(), level: "L2" });
+    expect(res.status).to.equal(201);
+    expect(res.body.ue).to.equal(code);
+    expect(res.body).to.not.have.property("level");
+
+    const list = await request(app).get("/api/custom-ues").set("Authorization", `Bearer ${adminToken}`);
+    list.body.forEach((u) => expect(u).to.not.have.property("level"));
+  });
+
+  it("refuses an empty code", async () => {
+    const res = await request(app)
+      .post("/api/custom-ues")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ ue: "  " });
+    expect(res.status).to.equal(400);
+  });
+});

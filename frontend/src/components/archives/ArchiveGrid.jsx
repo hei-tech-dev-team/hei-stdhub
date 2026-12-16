@@ -24,7 +24,6 @@ import {
   faVideo,
   faCode,
   faGlobe,
-  faArchive,
   faCircleNotch,
 } from "@fortawesome/free-solid-svg-icons";
 import api from "../../api/axios";
@@ -34,25 +33,13 @@ import { can } from "../../../../shared/permissions";
 const GOLD = "223,164,8";
 const NAVY_RGB = "0,25,72";
 
-const LEVEL_META = {
-  L1: {
-    label: "Première Année",
-    subtitle: "Semestre 1 & 2",
-    light: "bg-cyan-50",
-    text: "text-cyan-700",
-  },
-  L2: {
-    label: "Deuxième Année",
-    subtitle: "Semestre 3 & 4",
-    light: "bg-violet-50",
-    text: "text-violet-700",
-  },
-  L3: {
-    label: "Troisième Année",
-    subtitle: "Semestre 5 & 6",
-    light: "bg-amber-50",
-    text: "text-amber-700",
-  },
+// Course units are shared by the whole tribe, listed in one section (#177).
+const UE_META = {
+  label: "Unités d'enseignement",
+  subtitle: "Ouvertes à toute la tribu",
+  light: "bg-cyan-50",
+  text: "text-cyan-700",
+  accent: "#06b6d4",
 };
 
 function getFileIcon(url) {
@@ -77,12 +64,6 @@ function getFileColor(url) {
   return "bg-gray-50 text-gray-600";
 }
 
-const LEVEL_ACCENT_COLORS = {
-  L1: { from: "#06b6d4", to: "#0891b2" },
-  L2: { from: "#8b5cf6", to: "#7c3aed" },
-  L3: { from: "#f59e0b", to: "#d97706" },
-};
-
 const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
   const { user } = useAuth();
   const canCreateSupport = can(user, "support:create", "support");
@@ -97,18 +78,11 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
   const [saving, setSaving] = useState(false);
   const [addError, setAddError] = useState("");
   const [visible, setVisible] = useState(false);
-  const [otherUes] = useState([]);
-  const [customUes, setCustomUes] = useState({});
+  const [customUes, setCustomUes] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
-  const [levelFilter, setLevelFilter] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [isDesktop, setIsDesktop] = useState(false);
   const panelRef = useRef(null);
-
-  const effectiveUeToLevel = Object.entries(customUes).reduce((map, [level, ues]) => {
-    ues.forEach((ue) => { map[ue] = level; });
-    return map;
-  }, {});
 
   useEffect(() => {
     requestAnimationFrame(() => setVisible(true));
@@ -126,11 +100,7 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
       const { data } = await api.get("/custom-ues");
       if (!Array.isArray(data)) return;
 
-      const grouped = { L1: [], L2: [], L3: [] };
-      data.forEach((cu) => {
-        if (grouped[cu.level]) grouped[cu.level].push(cu.ue);
-      });
-      setCustomUes(grouped);
+      setCustomUes(data.map((cu) => cu.ue));
     } catch (err) {
       console.error(err);
     }
@@ -216,24 +186,13 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
     }
   };
 
-  const allLevels = [...Object.keys(LEVEL_META), ...(otherUes.length > 0 ? ["Autre"] : [])];
+  const visibleUes = customUes.filter((ue) =>
+    !searchTerm || ue.toLowerCase().includes(searchTerm.toLowerCase())
+  );
 
-  const filteredLevels = allLevels.filter((levelId) => {
-    if (levelId === "Autre") return !levelFilter || levelFilter === "Autre";
-    if (levelFilter && levelId !== levelFilter) return false;
-    const ues = levelId === "Autre" ? otherUes : customUes[levelId] || [];
-    if (searchTerm) {
-      return ues.some((ue) => ue.toLowerCase().includes(searchTerm.toLowerCase()));
-    }
-    return true;
-  });
-
-  const selectedMeta = selectedUE
-    ? LEVEL_META[effectiveUeToLevel[selectedUE]] || LEVEL_META.L1
-    : null;
+  const selectedMeta = selectedUE ? UE_META : null;
 
   const supportsCount = supports.length;
-  const selectedLevel = selectedUE ? effectiveUeToLevel[selectedUE] || "Autre" : null;
 
   const marginRight = isDesktop && showPanel ? "calc(28rem + 1.5rem)" : "0";
 
@@ -361,7 +320,7 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
     </>
   );
 
-  const mobilePanelContent = !isDesktop && showPanel && selectedLevel && (
+  const mobilePanelContent = !isDesktop && showPanel && selectedUE && (
     <div
       data-pull-to-refresh-ignore
       className="mb-4 mx-auto w-full max-w-sm bg-white rounded-2xl border border-gray-100 shadow-modal overflow-hidden"
@@ -392,81 +351,27 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
-              {[
-                { value: "", label: "Tout" },
-                { value: "L1", label: "L1" },
-                { value: "L2", label: "L2" },
-                { value: "L3", label: "L3" },
-              ].map((l) => (
-                <button
-                  key={l.value}
-                  type="button"
-                  onClick={() => setLevelFilter(l.value)}
-                  className={`relative px-4 py-2 rounded-full text-xs font-medium transition-all duration-200 whitespace-nowrap shrink-0 ${
-                    levelFilter === l.value
-                      ? "bg-navy text-white"
-                      : "bg-white text-navy border border-gray-100 hover:bg-[#F6F7F8]"
-                  }`}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
           </div>
 
-          {/* Year Sections */}
-          {filteredLevels.map((levelId, yi) => {
-            if (levelId === "Autre") {
-              const ues = otherUes.filter((ue) =>
-                !searchTerm || ue.toLowerCase().includes(searchTerm.toLowerCase())
-              );
-              if (ues.length === 0 && levelFilter !== "Autre") return null;
-              return (
-                <LevelSection
-                  key="Autre"
-                  levelId="Autre"
-                  ues={ues}
-                  selectedUE={selectedUE}
-                  visible={visible}
-                  yi={yi}
-                  onSelect={handleSelectUE}
-                  searchTerm={searchTerm}
-                  panelContent={selectedLevel === "Autre" ? mobilePanelContent : null}
-                />
-              );
-            }
+          {visibleUes.length > 0 && (
+            <UeSection
+              meta={UE_META}
+              ues={visibleUes}
+              selectedUE={selectedUE}
+              visible={visible}
+              onSelect={handleSelectUE}
+              panelContent={mobilePanelContent}
+            />
+          )}
 
-            const meta = LEVEL_META[levelId];
-            const ues = (customUes[levelId] || []).filter((ue) =>
-              !searchTerm || ue.toLowerCase().includes(searchTerm.toLowerCase())
-            );
-            if (ues.length === 0 && levelFilter !== levelId) return null;
-
-            return (
-              <LevelSection
-                key={levelId}
-                levelId={levelId}
-                meta={meta}
-                ues={ues}
-                selectedUE={selectedUE}
-                visible={visible}
-                yi={yi}
-                onSelect={handleSelectUE}
-                searchTerm={searchTerm}
-                panelContent={levelId === selectedLevel ? mobilePanelContent : null}
-              />
-            );
-          })}
-
-          {filteredLevels.length === 0 && (
+          {visibleUes.length === 0 && (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <div className="w-20 h-20 rounded-full bg-[#F6F7F8] border border-gray-100 flex items-center justify-center mb-5">
                 <FontAwesomeIcon icon={faSearch} className="text-navy/40 text-3xl" />
               </div>
               <p className="text-navy font-semibold text-base mb-1">Aucune UE trouvée</p>
               <p className="text-gray-400 text-sm max-w-[260px] leading-relaxed">
-                Aucun résultat ne correspond à votre recherche. Essayez de modifier vos filtres.
+                Aucun résultat ne correspond à votre recherche.
               </p>
             </div>
           )}
@@ -525,69 +430,7 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
 
 export default ArchiveGrid;
 
-function LevelSection({ levelId, meta, ues, selectedUE, visible, yi, onSelect, panelContent }) {
-  if (levelId === "Autre") {
-    const navylessUes = ues;
-    if (navylessUes.length === 0) return null;
-    return (
-      <div
-        className={`transition-all duration-700 ease-out ${
-          visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
-        }`}
-        style={{ transitionDelay: `${yi * 120}ms` }}
-      >
-        <div className="relative mb-4 group">
-          <div className="relative flex items-center gap-4 rounded-2xl overflow-hidden bg-white border border-gray-100">
-            <div className="absolute left-0 top-0 bottom-0 w-1 bg-gray-300" />
-            <div className="flex items-center gap-4 px-5 py-4 w-full">
-              <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
-                <FontAwesomeIcon icon={faArchive} className="text-gray-500 text-base" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="font-semibold text-navy text-sm tracking-wide">Autres UE</h3>
-                <p className="text-xs text-gray-400 mt-0.5 font-medium">UE non classées</p>
-              </div>
-              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F6F7F8]">
-                <span className="text-xs font-medium text-navy/50">{navylessUes.length} UE{navylessUes.length > 1 ? "s" : ""}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-        {panelContent}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3">
-          {navylessUes.map((ue, ui) => {
-            const isSelected = selectedUE === ue;
-            return (
-              <button
-                key={ue}
-                type="button"
-                onClick={() => onSelect(ue)}
-                className={`group relative px-3 py-3.5 rounded-xl text-xs font-medium
-                  transition-all duration-300 active:scale-[0.96] flex flex-col items-center justify-center gap-2 min-h-[72px] overflow-hidden
-                  ${isSelected
-                    ? "bg-navy text-white"
-                    : "bg-white text-navy border border-gray-100 hover:bg-[#F6F7F8]"
-                  }`}
-                style={{ animationDelay: `${ui * 50}ms`, animationFillMode: "backwards" }}
-              >
-                {isSelected && (
-                  <span className="absolute -top-1 -right-1 w-3 h-3 bg-gold rounded-full border-2 border-white" />
-                )}
-                <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs transition-all duration-300 ${
-                  isSelected ? "bg-white/20 text-white" : "bg-gray-100 text-gray-500"
-                }`}>
-                  <FontAwesomeIcon icon={faArchive} className="text-[10px]" />
-                </div>
-                <span className="relative z-10 leading-tight text-center truncate w-full px-1">{ue}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  const colors = LEVEL_ACCENT_COLORS[levelId] || LEVEL_ACCENT_COLORS.L1;
+function UeSection({ meta, ues, selectedUE, visible, onSelect, panelContent }) {
   const safeUes = ues || [];
 
   return (
@@ -595,14 +438,13 @@ function LevelSection({ levelId, meta, ues, selectedUE, visible, yi, onSelect, p
       className={`transition-all duration-700 ease-out overflow-x-hidden ${
         visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-6"
       }`}
-      style={{ transitionDelay: `${yi * 120}ms` }}
     >
-      {/* Year Header */}
+      {/* Section header */}
       <div className="relative mb-4 group">
         <div className="relative flex items-center gap-4 rounded-2xl overflow-hidden bg-white border border-gray-100">
           <div
             className="absolute left-0 top-0 bottom-0 w-1"
-            style={{ background: colors.from }}
+            style={{ background: meta.accent }}
           />
           <div className="flex items-center gap-4 px-5 py-4 w-full">
             <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${meta.light}`}>
