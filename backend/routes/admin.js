@@ -136,20 +136,22 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       const validRoles = ["student", "teacher", "admin", "bde", "developer"];
       if (!validRoles.includes(role))
             return res.status(400).json({ error: "Rôle invalide." });
-      if (req.user.role === "developer" && parseInt(req.params.id) === req.user.id)
-            return res.status(403).json({ error: "Un developpeur ne peut pas modifier son propre rôle." });
+      if (parseInt(req.params.id, 10) === req.user.id)
+            return res.status(403).json({ error: "Impossible de modifier votre propre rôle." });
+      // Granting developer needs a second developer's approval (#131), which
+      // does not exist yet: the role is never granted through the API.
+      if (role === "developer")
+            return res.status(403).json({
+                  error: "Le role developpeur ne s'attribue pas via l'API.",
+            });
+      if (role === "admin" && req.user.role !== "developer")
+            return res.status(403).json({
+                  error: "Seul un developpeur peut attribuer le role admin.",
+            });
 
       try {
             const target = await loadManageableTarget(req, res);
             if (!target) return;
-            // Only a developer may grant the developer role (altering an
-            // existing developer account is already refused by
-            // loadManageableTarget). Restores the rule from #115 that was
-            // dropped during the requirePermission migration.
-            if (role === "developer" && req.user.role !== "developer")
-                  return res.status(403).json({
-                        error: "Seul un developpeur peut attribuer ou modifier le role developpeur.",
-                  });
             const { rows } = await db.query(
                   "UPDATE users SET role=$1 WHERE id=$2 RETURNING id, ref, pseudo, role",
                   [role, target.id],
@@ -160,6 +162,11 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
             });
             res.json(rows[0]);
       } catch (err) {
+            // chk_ref_format ties each role to a ref prefix (STD/PROF/ADMIN/DEV)
+            if (err.code === "23514")
+                  return res.status(400).json({
+                        error: "Ce rôle est incompatible avec la référence de l'utilisateur.",
+                  });
             console.error("ERREUR PATCH ROLE:", err.message);
             res.status(500).json({ error: "Erreur serveur." });
       }
