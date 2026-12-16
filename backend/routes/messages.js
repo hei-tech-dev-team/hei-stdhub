@@ -5,7 +5,7 @@ const crypto = require("crypto");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const storage = require("../services/storage");
-const { sendPushToUser, sendPushToAll } = require("../services/notificationService");
+const { sendPushToUser } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
 const router = express.Router();
 
@@ -19,6 +19,44 @@ const reactionsLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// Per-user cap on global chat messages (#188): one global message fans out
+// to every socket, so a single account must not be able to flood it.
+const globalMessageLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  skip: (req) => !req.body?.is_global,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Trop de messages dans le chat global, ralentissez." },
+});
+
+const MAX_MENTIONS = 10;
+
+// Global chat pushes only the @mentioned members, never everyone (#188).
+const notifyMentions = async (content, senderId, senderName, messageId) => {
+  const pseudos = [...new Set(content.match(/@([\w.-]+)/g) || [])]
+    .map((m) => m.slice(1))
+    .slice(0, MAX_MENTIONS);
+  if (!pseudos.length) return;
+  const { rows } = await db.query(
+    "SELECT id FROM users WHERE pseudo = ANY($1::text[]) AND id <> $2",
+    [pseudos, senderId],
+  );
+  const body = `${senderName}: ${content.replace(/\[FILE:[^\]]+\]/g, "[Fichier]").slice(0, 200)}`;
+  await Promise.all(
+    rows.map((r) =>
+      sendPushToUser(r.id, {
+        title: "HEI STDhub – Mention",
+        body,
+        tag: `mention-${messageId}`,
+        url: "/chat",
+        type: "mention",
+      }),
+    ),
+  );
+};
 
 const REACTIONS_SUBQUERY = `
   (
@@ -234,7 +272,7 @@ router.post("/purge-test", auth, requirePermission("system:purgeGlobalMessages",
 });
 
 // Send a message (global or private)
-router.post("/", auth, requirePermission("message:send", "message"), async (req, res) => {
+router.post("/", auth, requirePermission("message:send", "message"), globalMessageLimiter, async (req, res) => {
   const { receiver_id, is_global, reply_to_id = null } = req.body;
   const content = typeof req.body.content === "string" ? req.body.content : "";
   if (!content.trim()) return res.status(400).json({ error: "Message vide." });
@@ -304,13 +342,8 @@ router.post("/", auth, requirePermission("message:send", "message"), async (req,
 
     if (is_global) {
       if (io) io.emit("message:global", fullMsg);
-      sendPushToAll({
-        title: "HEI STDhub – Chat global",
-        body: `${senderName}: ${content.replace(/\[FILE:[^\]]+\]/g, "[Fichier]").slice(0, 200)}`,
-        tag: `global-${msg.id}`,
-        url: "/chat",
-        type: "global_message",
-      }).catch((err) => console.error("sendPushToAll error (messages):", err?.message));
+      notifyMentions(content, req.user.id, senderName, msg.id)
+        .catch((err) => console.error("notifyMentions error (messages):", err?.message));
     } else {
       if (io) {
         io.to(`user:${receiver_id}`).emit("message:private", fullMsg);
