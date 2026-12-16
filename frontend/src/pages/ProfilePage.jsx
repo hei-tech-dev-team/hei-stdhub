@@ -152,6 +152,11 @@ export default function ProfilePage() {
     }
   };
 
+  // Set by the axios interceptor when the account still has a one-time password.
+  const [passwordRequired, setPasswordRequired] = useState(
+    () => new URLSearchParams(window.location.search).get("password") === "required",
+  );
+
   const handlePassword = async (e) => {
     e.preventDefault();
     setErrorPwd("");
@@ -175,6 +180,7 @@ export default function ProfilePage() {
       });
       // The server revokes previous sessions and returns a fresh token for this one.
       if (data?.token) localStorage.setItem("hei_token", data.token);
+      setPasswordRequired(false);
       setSuccessPwd(true);
       setCurrentPwd("");
       setNewPwd("");
@@ -302,6 +308,11 @@ export default function ProfilePage() {
                 {successPwd && (
                   <div className="flex items-center gap-2 text-xs px-3 py-2 rounded-lg mb-3 animate-slide-up bg-green-50 border border-green-200 text-green-700">
                     <FontAwesomeIcon icon={faCheck} className="text-xs" /> Mot de passe mis à jour !
+                  </div>
+                )}
+                {passwordRequired && (
+                  <div role="alert" className="bg-amber-50 border border-amber-200 text-amber-800 text-sm px-4 py-3 rounded-xl mb-3">
+                    Votre compte utilise un mot de passe temporaire. Choisissez-en un nouveau pour accéder au reste de l'application.
                   </div>
                 )}
                 <form onSubmit={handlePassword} className="flex flex-col gap-3">

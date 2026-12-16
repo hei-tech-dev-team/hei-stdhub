@@ -41,6 +41,8 @@ const ensureIndexes = async () => {
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;`);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS first_login BOOLEAN NOT NULL DEFAULT true;`);
+    // Admin-created accounts must replace their one-time password (database/migration_must_change_password.sql).
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;`);
     // Audit trail for privileged admin/developer actions (see
     // database/migration_admin_audit_log.sql) — idempotent, so a deploy can
     // never ship without it.

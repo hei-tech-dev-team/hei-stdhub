@@ -37,7 +37,8 @@ async function verifyAccessToken(token) {
   if (!Number.isInteger(decoded?.id)) return null;
 
   const { rows } = await db.query(
-    `SELECT id, ref, role, pseudo, COALESCE(ues, '{}') AS ues, token_version
+    `SELECT id, ref, role, pseudo, COALESCE(ues, '{}') AS ues, token_version,
+            must_change_password
      FROM users WHERE id = $1`,
     [decoded.id],
   );
@@ -52,6 +53,7 @@ async function verifyAccessToken(token) {
     role: user.role,
     pseudo: user.pseudo || "",
     ues: user.ues,
+    must_change_password: user.must_change_password,
   };
 }
 

@@ -9,7 +9,8 @@
     "dev": "nodemon server.js",
     "release:patch": "node ../scripts/bump-version.js patch",
     "release:minor": "node ../scripts/bump-version.js minor",
-    "release:major": "node ../scripts/bump-version.js major"
+    "release:major": "node ../scripts/bump-version.js major",
+    "create-admin": "node scripts/create-admin.js"
   },
   "keywords": [],
   "author": "",
