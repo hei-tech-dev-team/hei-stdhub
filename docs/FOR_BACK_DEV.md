@@ -31,12 +31,11 @@ backend/
 
 ## `server.js` — Entry Point
 
-### VAPID Key Setup
+### Configuration check
 ```js
-@function VAPID Key Setup
-@description Loads VAPID keys from the environment; auto-generates them in development only
-@side-effects Sets process.env.VAPID_PUBLIC_KEY/PRIVATE_KEY if missing
-@production VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are required — see docs/SECRET_ROTATION.md
+@function validateConfig (services/config.js)
+@description Exits at startup when DATABASE_URL, JWT_SECRET, CLIENT_URL, VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing, or when JWT_SECRET is shorter than 32 bytes in production
+@side-effects None: nothing is generated or written to disk, keys come from the environment only (generate a pair with `node scripts/rotate-secrets.js`, see docs/SECRET_ROTATION.md)
 ```
 
 ### Rate Limiters

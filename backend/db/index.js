@@ -4,61 +4,26 @@ const url = require("url");
 
 const POOL_MAX = parseInt(process.env.POOL_MAX || "10", 10);
 
+// DATABASE_URL is validated at startup (services/config.js): no hardcoded
+// user, database or host fallback.
 const makePool = () => {
-  const envHost = process.env.PGHOST || process.env.DB_HOST;
-  if (envHost) {
-    return new Pool({
-      host: envHost,
-      port: Number(process.env.PGPORT || process.env.DB_PORT || 5432),
-      user: process.env.PGUSER || process.env.DB_USER || "n8mare",
-      password: process.env.PGPASSWORD || process.env.DB_PASSWORD || "",
-      database: process.env.PGDATABASE || process.env.DB_NAME || "hei_stdhub",
-      max: POOL_MAX,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 10000,
-    });
-  }
-
   const conn = process.env.DATABASE_URL || "";
-  if (conn.startsWith("postgresql://") || conn.startsWith("postgres://")) {
-    try {
-      const parsed = new url.URL(conn);
-      const params = {
-        host: parsed.hostname ? decodeURIComponent(parsed.hostname) : "/var/run/postgresql",
-        port: Number(parsed.port || 5432),
-        user: decodeURIComponent(parsed.username || "n8mare"),
-        password: decodeURIComponent(parsed.password || ""),
-        database: parsed.pathname ? parsed.pathname.replace(/^\//, "") : "hei_stdhub",
-        max: POOL_MAX,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 10000,
-      };
-      const hostParam = parsed.searchParams.get("host");
-      if (hostParam) params.host = hostParam;
-      const sslmode = parsed.searchParams.get("sslmode");
-      if (sslmode || params.host.includes("supabase") || params.host.includes("pooler")) {
-        params.ssl = { rejectUnauthorized: false };
-      }
-      return new Pool(params);
-    } catch {
-      return new Pool({
-        connectionString: conn,
-        ssl: conn.includes("supabase") || conn.includes("pooler") ? { rejectUnauthorized: false } : false,
-        max: POOL_MAX,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 10000,
-      });
-    }
-  }
-
-  return new Pool({
-    host: "/var/run/postgresql",
-    user: "n8mare",
-    database: "hei_stdhub",
+  const parsed = new url.URL(conn);
+  const params = {
+    host: decodeURIComponent(parsed.searchParams.get("host") || parsed.hostname),
+    port: Number(parsed.port || 5432),
+    user: decodeURIComponent(parsed.username),
+    password: decodeURIComponent(parsed.password),
+    database: parsed.pathname.replace(/^\//, ""),
     max: POOL_MAX,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
-  });
+  };
+  const sslmode = parsed.searchParams.get("sslmode");
+  if (sslmode || params.host.includes("supabase") || params.host.includes("pooler")) {
+    params.ssl = { rejectUnauthorized: false };
+  }
+  return new Pool(params);
 };
 
 const pool = makePool();

@@ -32,12 +32,12 @@ Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
 |----------|----------|---------|-------------|
 | `PORT` | No | `3001` | Server port |
 | `DATABASE_URL` | **Yes** | — | PostgreSQL connection string |
-| `JWT_SECRET` | **Yes** | — | JWT signing secret (strong random string) |
+| `JWT_SECRET` | **Yes** | — | JWT signing secret, at least 32 bytes in production (the server exits otherwise) |
 | `CLIENT_URL` | **Yes** | — | Frontend URL for CORS |
 | `NODE_ENV` | No | — | Set to `production` for prod |
 | `BACKEND_URL` | No | — | Self-ping URL for Render keep-alive |
-| `VAPID_PUBLIC_KEY` | Production | auto-generated (dev only) | Required when `NODE_ENV=production` — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
-| `VAPID_PRIVATE_KEY` | Production | auto-generated (dev only) | Required when `NODE_ENV=production` |
+| `VAPID_PUBLIC_KEY` | **Yes** | — | Required in every environment (nothing is generated at runtime) — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
+| `VAPID_PRIVATE_KEY` | **Yes** | — | Required in every environment |
 | `CLOUDINARY_CLOUD_NAME` | No | — | Cloudinary cloud name |
 | `CLOUDINARY_API_KEY` | No | — | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | No | — | Cloudinary API secret |
