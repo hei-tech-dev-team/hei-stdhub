@@ -178,10 +178,6 @@ addRoles("user:ueAssign", ["admin"]);
 // Role upgrade to bde: admin + developer
 addRoles("user:roleUpgrade", ["admin", "developer"]);
 
-// ============ SYSTEM (server.js socket handlers) ============
-// Purge global messages: admin + developer
-addRoles("system:purgeGlobalMessages", ["admin", "developer"]);
-
 // ============ BDE KANBAN (server.js socket handlers) ============
 // Only bde can join bde room and broadcast updates
 addRoles("bde:kanban:join", ["bde"]);
@@ -197,7 +193,7 @@ addRoles("bde:kanban:update", ["bde"]);
  *
  * @param {object|null} user
  * @param {string} action   e.g. "post:edit", "user:delete",
- *                          "system:purgeGlobalMessages"
+ *                          "user:delete"
  * @param {string} resource Targeted resource, used by ownership/moderation checks,
  *                          e.g. "post", "comment", "message".
  * @param {object} [context] Extra context used by ownership/moderation rules:

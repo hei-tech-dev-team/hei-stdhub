@@ -33,7 +33,6 @@ const FIXTURES = [
  * with real HTTP status codes, without ever reaching the handler.
  */
 const GUARD_ONLY_ROUTES = new Set([
-  "POST /api/messages/purge-test",
   "POST /api/suggestions/confirm",
 ]);
 

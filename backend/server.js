@@ -247,10 +247,8 @@ io.on("connection", (socket) => {
     socket.join("global-chat");
     if (can(socket.user, "user:list", "user")) socket.join("user-admins");
 
-    // Broadcast to others only (not to self), hide developer
-    if (socket.user?.role !== "developer") {
-      socket.broadcast.emit("user:online", userId);
-    }
+    // Broadcast to others only (not to self). Developers are visible members (#131).
+    socket.broadcast.emit("user:online", userId);
   });
 
   socket.on("dev:join", () => {
@@ -339,9 +337,7 @@ io.on("connection", (socket) => {
   socket.on("disconnect", () => {
     if (socket.userId) {
       onlineUsers.delete(socket.userId);
-      if (socket.user?.role !== "developer") {
-        socket.broadcast.emit("user:offline", socket.userId);
-      }
+      socket.broadcast.emit("user:offline", socket.userId);
     }
   });
 });
