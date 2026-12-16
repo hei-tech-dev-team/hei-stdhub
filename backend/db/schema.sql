@@ -259,3 +259,10 @@ CREATE TRIGGER trg_users_updated_at
 CREATE TRIGGER trg_posts_updated_at
   BEFORE UPDATE ON posts
   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+-- Shared rate-limit counters (services/rateLimit.js)
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key      VARCHAR(255) PRIMARY KEY,
+  hits     INTEGER      NOT NULL,
+  reset_at TIMESTAMPTZ  NOT NULL
+);

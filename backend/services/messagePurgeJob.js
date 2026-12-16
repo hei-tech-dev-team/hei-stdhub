@@ -1,5 +1,6 @@
 const cron = require("node-cron");
 const db = require("../db");
+const { purgeExpiredRateLimits } = require("./rateLimit");
 
 const MAX_GLOBAL_MESSAGE = 1000;
 const MAX_AGE_DAYS = 30;
@@ -51,6 +52,7 @@ function startMessagePurgeJob(io) {
     cron.schedule("0 3 * * *", () => {
         purgeGlobalMessages(io);
         purgeOldNotifications();
+        purgeExpiredRateLimits().catch((err) => console.error("[purge] rate limits:", err.message));
     });
     console.log("Message purge job scheduled to run daily at 3:00 AM.");
 }

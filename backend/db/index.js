@@ -43,6 +43,14 @@ const ensureIndexes = async () => {
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS first_login BOOLEAN NOT NULL DEFAULT true;`);
     // Admin-created accounts must replace their one-time password (database/migration_must_change_password.sql).
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;`);
+    // Shared rate-limit counters (services/rateLimit.js, database/migration_rate_limits.sql).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key      VARCHAR(255) PRIMARY KEY,
+        hits     INTEGER      NOT NULL,
+        reset_at TIMESTAMPTZ  NOT NULL
+      );
+    `);
     // Audit trail for privileged admin/developer actions (see
     // database/migration_admin_audit_log.sql) — idempotent, so a deploy can
     // never ship without it.

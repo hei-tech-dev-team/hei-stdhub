@@ -4,8 +4,17 @@ const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const { logAdminAction } = require("../services/auditLog");
+const { limiter, byUser } = require("../services/rateLimit");
 
 const router = express.Router();
+
+const invitationLimiter = limiter({
+      name: "invitations",
+      windowMs: 60 * 60 * 1000,
+      max: 30,
+      keyGenerator: byUser,
+      message: { error: "Trop d'invitations créées, réessayez plus tard." },
+});
 
 const PRIVILEGED_ROLES = ["admin", "developer"];
 
@@ -256,7 +265,7 @@ const generateInviteCode = (role) => {
       return `${prefixes[role]}-${random}`;
 };
 
-router.post("/invitations", auth, requirePermission("user:inviteCreate", "user"), async (req, res) => {
+router.post("/invitations", auth, requirePermission("user:inviteCreate", "user"), invitationLimiter, async (req, res) => {
       const { role, max_uses } = req.body;
       if (!["student", "teacher"].includes(role))
             return res.status(400).json({ error: "Rôle invalide." });
@@ -282,7 +291,7 @@ router.post("/invitations", auth, requirePermission("user:inviteCreate", "user")
       }
 });
 
-router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate", "user"), async (req, res) => {
+router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate", "user"), invitationLimiter, async (req, res) => {
   const { role, count, max_uses } = req.body;
   if (!["student", "teacher"].includes(role))
     return res.status(400).json({ error: "Rôle invalide." });
