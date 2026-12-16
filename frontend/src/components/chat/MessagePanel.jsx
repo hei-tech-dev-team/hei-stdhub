@@ -1290,6 +1290,8 @@ export default function MessagePanel({
             ref={inputRef}
             className="flex-1 min-w-0 text-sm text-navy bg-transparent focus:outline-none placeholder:text-gray-400 py-2"
             placeholder="Écrire un message..."
+            // The API caps content at 2000 chars; the rest is room for a [FILE:…] tag.
+            maxLength={1500}
             value={text}
             onChange={(e) => {
               setText(e.target.value);

@@ -2,6 +2,7 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
 
 const router = express.Router();
 
@@ -21,7 +22,7 @@ router.get("/:ue", auth, requirePermission("support:read", "support"), async (re
 });
 
 // Teachers and admins can add support links
-router.post("/", auth, requirePermission("support:create", "support"), async (req, res) => {
+router.post("/", auth, requirePermission("support:create", "support"), maxLength({ label: 255, url: 500 }), async (req, res) => {
   const { ue, label, url } = req.body;
   if (!ue || !label || !url)
     return res.status(400).json({ error: "UE, label et URL requis." });

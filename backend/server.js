@@ -121,8 +121,9 @@ app.use(
     maxAge: 600,
   }),
 );
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+// Uploads go through multer, so JSON and form bodies stay small (#140).
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(
   "/uploads",
   express.static(path.join(__dirname, "uploads"), {
@@ -168,6 +169,9 @@ app.use((req, res) => res.status(404).json({ error: "Route introuvable." }));
 app.use((err, req, res, next) => {
   if (err.type === "entity.parse.failed" || (err instanceof SyntaxError && err.status === 400 && "body" in err)) {
     return res.status(400).json({ error: "JSON malformé." });
+  }
+  if (err.type === "entity.too.large") {
+    return res.status(413).json({ error: "Requête trop volumineuse." });
   }
   if (err.code === "LIMIT_FILE_SIZE") {
     return res.status(400).json({ error: "Fichier trop volumineux." });
