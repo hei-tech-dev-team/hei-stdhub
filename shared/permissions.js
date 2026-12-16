@@ -33,6 +33,7 @@ const OWNERSHIP_GATED = new Set([
   "comment:edit",
   "comment:delete",
   "message:delete",
+  "support:delete",
 ]);
 
 // Explicit permissions, sourced from existing routes (`routes/*`) and
@@ -144,7 +145,7 @@ addMinRole("push:notifications:unreadCount", "student");
 // Create/delete: teacher + admin
 addRoles("support:read", ["student", "teacher", "admin", "bde", "developer"]); // public GET
 addRoles("support:create", ["teacher", "admin"]);
-addRoles("support:delete", ["teacher", "admin"]);
+addRoles("support:delete", ["teacher", "admin"]); // teachers: own links only (ownership context)
 
 // ============ CUSTOM UES (routes/custom-ues.js) ============
 // Read: public

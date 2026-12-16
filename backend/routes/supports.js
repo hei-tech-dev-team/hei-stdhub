@@ -38,10 +38,22 @@ router.post("/", auth, requirePermission("support:create", "support"), async (re
   }
 });
 
-// Teachers and admins can delete support links
-router.delete("/:id", auth, requirePermission("support:delete", "support"), async (req, res) => {
+// Ownership context for support:delete: a teacher may only delete their own
+// links, an admin any. Unknown ids carry no owner, so the handler answers 404.
+const supportOwnershipContext = async (req) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return {};
+  const { rows } = await db.query("SELECT author_id FROM supports WHERE id=$1", [id]);
+  return rows.length ? { ownerId: rows[0].author_id, userId: req.user.id } : {};
+};
+
+// Teachers (own links) and admins can delete support links
+router.delete("/:id", auth, requirePermission("support:delete", "support", supportOwnershipContext), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
-    await db.query("DELETE FROM supports WHERE id=$1", [req.params.id]);
+    const { rowCount } = await db.query("DELETE FROM supports WHERE id=$1", [id]);
+    if (!rowCount) return res.status(404).json({ error: "Support introuvable." });
     res.json({ message: "Support supprimé." });
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
