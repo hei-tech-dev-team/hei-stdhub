@@ -7,6 +7,7 @@ const auth = require("../middleware/auth");
 const storage = require("../services/storage");
 const { sendPushToUser } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
 const router = express.Router();
 
 // ownership context helper for delete on :id (sender only)
@@ -247,7 +248,7 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
 });
 
 // Send a message (global or private)
-router.post("/", auth, requirePermission("message:send", "message"), globalMessageLimiter, async (req, res) => {
+router.post("/", auth, requirePermission("message:send", "message"), maxLength({ content: 2000 }), globalMessageLimiter, async (req, res) => {
   const { receiver_id, is_global, reply_to_id = null } = req.body;
   const content = typeof req.body.content === "string" ? req.body.content : "";
   if (!content.trim()) return res.status(400).json({ error: "Message vide." });
@@ -473,7 +474,7 @@ const emitToConversation = (io, msg, event, payload) => {
 };
 
 // add reaction to a message (toggle)
-router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), async (req, res) => {
+router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), maxLength({ emoji: 10 }), async (req, res) => {
   const messageId = parseInt(req.params.id);
   const { emoji } = req.body;
   const userId = req.user.id;

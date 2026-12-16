@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
 
 // Explicit list: student_id must never reach the BDE, and nothing that could
 // identify the author of an anonymous suggestion either.
@@ -17,7 +18,7 @@ const SELECT_WITH_AUTHOR = `SELECT ${SUGGESTION_FIELDS.split(", ").map((f) => `s
   FROM suggestions s JOIN users u ON s.student_id = u.id`;
 
 
-router.post("/", auth, requirePermission("suggestion:create", "suggestion"), async (req, res) => {
+router.post("/", auth, requirePermission("suggestion:create", "suggestion"), maxLength({ titre: 255, contenu: 5000 }), async (req, res) => {
   const { titre, contenu, anonyme } = req.body;
   if (!titre?.trim() || !contenu?.trim())
     return res.status(400).json({ error: "Titre et contenu requis." });
@@ -63,7 +64,7 @@ router.get("/", auth, requirePermission("suggestion:read", "suggestion"), async 
   }
 });
 
-router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"), async (req, res) => {
+router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"), maxLength({ justification: 2000 }), async (req, res) => {
   const { statut, justification } = req.body;
   const validStatuts = ["recu", "accepte", "a_discuter", "refuse"];
   if (!validStatuts.includes(statut))

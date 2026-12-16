@@ -2,11 +2,12 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
 const { sendPushToUser } = require("../services/notificationService");
 
 const router = express.Router();
 
-router.post("/", auth, requirePermission("bugReport:create", "bugReport"), async (req, res) => {
+router.post("/", auth, requirePermission("bugReport:create", "bugReport"), maxLength({ title: 255, description: 5000, page: 255 }), async (req, res) => {
   const { title, description, page, severity } = req.body;
   if (!title?.trim() || !description?.trim())
     return res.status(400).json({ error: "Titre et description requis." });

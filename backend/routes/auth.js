@@ -9,6 +9,10 @@ const { ipKeyGenerator } = rateLimit;
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
+
+// Identity fields match the users columns; 128 caps the password hashed by bcrypt.
+const IDENTITY_LIMITS = { ref: 20, nom: 100, prenom: 100, email: 150, pseudo: 50, password: 128 };
 const { can } = require("../../shared/permissions");
 const multer = require("multer");
 const { sendPasswordResetEmail } = require("../services/mailer");
@@ -148,7 +152,7 @@ const INVITE_ROLE_LABELS = {
   bde: "BDE",
 };
 
-router.post("/register", async (req, res) => {
+router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
   const {
     ref,
     nom,
@@ -341,7 +345,7 @@ router.post("/register", async (req, res) => {
   }
 });
 
-router.post("/login", async (req, res) => {
+router.post("/login", maxLength({ ref: 20, password: 128 }), async (req, res) => {
   const { ref, password } = req.body;
   if (!ref || !password)
     return res.status(400).json({ error: "Référence et mot de passe requis." });
@@ -587,7 +591,7 @@ router.get("/reset-password/:token", async (req, res) => {
   }
 });
 
-router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
+router.post("/reset-password", resetPasswordLimiter, maxLength({ token: 200, newPassword: 128 }), async (req, res) => {
   const { token, newPassword } = req.body;
 
   if (!token || !newPassword)
@@ -679,7 +683,7 @@ router.post("/verify-invite", async (req, res) => {
   }
 });
 
-router.patch("/profile", auth, requirePermission("user:edit", "user"), async (req, res) => {
+router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength({ pseudo: 50 }), async (req, res) => {
   const { pseudo } = req.body;
   if (!pseudo?.trim()) return res.status(400).json({ error: "Pseudo requis." });
   try {
@@ -701,7 +705,7 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), async (re
   }
 });
 
-router.patch("/password", auth, requirePermission("user:edit", "user"), async (req, res) => {
+router.patch("/password", auth, requirePermission("user:edit", "user"), maxLength({ current: 128, newPassword: 128 }), async (req, res) => {
   const { current, newPassword } = req.body;
   if (!current || !newPassword)
     return res.status(400).json({ error: "Champs requis." });
