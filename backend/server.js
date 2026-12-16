@@ -2,7 +2,6 @@ const express = require("express");
 const cors = require("cors");
 const compression = require("compression");
 const path = require("path");
-const fs = require("fs");
 const http = require("http");
 const { Server } = require("socket.io");
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
@@ -21,53 +20,12 @@ const { warnIfSeedAccountsPresent } = require("./services/securityChecks");
 // but they must be rotated too before they can be used to deploy (#127).
 warnOrExitOnLeakedSecrets();
 
-// Validate critical env vars at startup. In production the VAPID keys must
-// come from the environment: Render's disk is ephemeral, so keys generated at
-// runtime rotate on every redeploy, invalidate all push subscriptions and
-// break the push-based password reset (audit I1).
-const REQUIRED_ENV = ["DATABASE_URL", "JWT_SECRET", "CLIENT_URL"];
-if (process.env.NODE_ENV === "production") {
-  REQUIRED_ENV.push("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY");
-}
-const missingEnv = REQUIRED_ENV.filter((v) => !process.env[v]);
-if (missingEnv.length > 0) {
-  console.error(`Missing required env vars: ${missingEnv.join(", ")}`);
+// Validate the configuration before anything connects or listens.
+const configErrors = require("./services/config").validateConfig();
+if (configErrors.length > 0) {
+  console.error(`Invalid configuration:\n- ${configErrors.join("\n- ")}`);
   process.exit(1);
 }
-
-// VAPID keys — development only: auto-generated if missing, persisted to disk
-const VAPID_KEYS_FILE = process.env.VAPID_KEYS_FILE || path.join(__dirname, ".vapid-keys.json");
-const VAPID_KEYS_FILE_FALLBACK = path.join(__dirname, "..", ".vapid-keys.json");
-
-function loadOrGenerateVapidKeys() {
-  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
-    console.info("VAPID keys loaded from environment variables.");
-    return;
-  }
-  const candidates = [VAPID_KEYS_FILE, VAPID_KEYS_FILE_FALLBACK];
-  for (const file of candidates) {
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (saved.publicKey && saved.privateKey) {
-        process.env.VAPID_PUBLIC_KEY = saved.publicKey;
-        process.env.VAPID_PRIVATE_KEY = saved.privateKey;
-        console.info("VAPID keys loaded from", file);
-        return;
-      }
-    } catch {}
-  }
-  const vapidKeys = webpush.generateVAPIDKeys();
-  process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-  process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-  try {
-    fs.writeFileSync(VAPID_KEYS_FILE, JSON.stringify(vapidKeys, null, 2));
-    console.info(`VAPID keys generated and persisted to ${VAPID_KEYS_FILE}.`);
-  } catch (err) {
-    console.warn("VAPID keys generated for this runtime but could not persist:", err.message);
-  }
-}
-
-loadOrGenerateVapidKeys();
 
 webpush.setVapidDetails(
   "mailto:hei@stdhub.app",
