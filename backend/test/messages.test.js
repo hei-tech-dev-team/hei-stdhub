@@ -142,7 +142,7 @@ describe("MESSAGES — Auth & validation", () => {
       const res = await agent
         .post("/api/messages/upload")
         .set("Authorization", `Bearer ${adminToken}`)
-        .attach("file", Buffer.from("fake image content"), "test.png");
+        .attach("file", Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64"), "test.png");
       expect(res.status).to.equal(200);
       expect(res.body).to.have.property("filename");
       expect(res.body).to.have.property("url");
@@ -153,7 +153,7 @@ describe("MESSAGES — Auth & validation", () => {
       const res = await agent
         .post("/api/messages/upload")
         .set("Authorization", `Bearer ${adminToken}`)
-        .attach("file", Buffer.from("fake pdf content"), "test.pdf");
+        .attach("file", Buffer.from("%PDF-1.4\n%fake pdf content"), "test.pdf");
       expect(res.status).to.equal(200);
       expect(res.body).to.have.property("filename");
       expect(res.body).to.have.property("url");
