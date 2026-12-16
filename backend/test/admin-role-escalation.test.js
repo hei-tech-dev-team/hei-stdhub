@@ -68,6 +68,31 @@ describe("ADMIN — developer role can only be managed by a developer", () => {
     expect(res.status).to.equal(403);
   });
 
+  it("forbids an admin from changing their own role", async () => {
+    const res = await patchRole(adminToken, 1, "student");
+    expect(res.status).to.equal(403);
+  });
+
+  it("forbids an admin from granting admin", async () => {
+    const res = await patchRole(adminToken, 2, "admin");
+    expect(res.status).to.equal(403);
+  });
+
+  it("forbids even a developer from granting developer through the API", async () => {
+    const res = await patchRole(devToken, 2, "developer");
+    expect(res.status).to.equal(403);
+  });
+
+  it("lets a developer pass the admin rule (the ref format then decides)", async () => {
+    const res = await patchRole(devToken, 3, "admin");
+    expect(res.status).to.equal(400);
+  });
+
+  it("returns 400, not 500, when the role does not match the ref format", async () => {
+    const res = await patchRole(adminToken, 2, "teacher");
+    expect(res.status).to.equal(400);
+  });
+
   it("returns 404 for an unknown user", async () => {
     const res = await patchRole(adminToken, 999999, "student");
     expect(res.status).to.equal(404);
