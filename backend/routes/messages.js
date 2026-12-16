@@ -78,14 +78,12 @@ const REACTIONS_SUBQUERY = `
 router.get("/search", auth, requirePermission("user:read", "user"), async (req, res) => {
   const { q } = req.query;
   if (!q?.trim()) return res.json([]);
-  const isDeveloper = req.user.role === "developer";
   try {
     const { rows } = await db.query(
       `SELECT id, ref, pseudo, role, avatar
        FROM users
        WHERE id != $1
          AND (pseudo ILIKE $2 OR ref ILIKE $2)
-         ${isDeveloper ? "" : "AND role != 'developer'"}
        ORDER BY pseudo
        LIMIT 10`,
       [req.user.id, `%${q}%`],
@@ -100,12 +98,8 @@ router.get("/search", auth, requirePermission("user:read", "user"), async (req, 
 router.get("/contacts", auth, requirePermission("user:read", "user"), async (req, res) => {
   try {
     const { q, limit = 200, offset = 0 } = req.query;
-    const isDeveloper = req.user.role === "developer";
     const params = [req.user.id];
     let whereClause = "WHERE id != $1";
-    if (!isDeveloper) {
-      whereClause += " AND role != 'developer'";
-    }
     if (q?.trim()) {
       params.push(`%${q.trim()}%`);
       whereClause += ` AND (pseudo ILIKE $${params.length} OR ref ILIKE $${params.length})`;
@@ -249,25 +243,6 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
     res.json(rows);
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
-  }
-});
-
-// POST /purge-test —  (admin + developer only, debug)
-let purgeInProgress = false;
-router.post("/purge-test", auth, requirePermission("system:purgeGlobalMessages", "system"), async (req, res) => {
-  if (purgeInProgress) {
-    return res.status(429).json({ error: "Une purge est déjà en cours." });
-  }
-  purgeInProgress = true;
-  try {
-    const { purgeGlobalMessages } = require("../services/messagePurgeJob");
-    await purgeGlobalMessages(req.app.get("io"));
-    res.json({ success: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Erreur lors de la purge." });
-  } finally {
-    purgeInProgress = false;
   }
 });
 
