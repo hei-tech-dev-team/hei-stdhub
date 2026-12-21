@@ -165,7 +165,7 @@ cd frontend
 npm run build
 # Deploy dist/ to Vercel (auto-deploys from git)
 # frontend/vercel.json handles SPA rewrites (except /api/*) and security headers.
-# Its CSP lists the API origin (https://stdhub.onrender.com): change it together
+# Its CSP lists the API origin (https://stdhub-zcfb.onrender.com): change it together
 # with VITE_API_URL / API_URL if the API moves.
 ```
 

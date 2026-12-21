@@ -9,4 +9,4 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Ping backend health endpoint
-        run: curl -sSf -o /dev/null "https://stdhub.onrender.com/api/health" || echo "Backend not reachable"
+        run: curl -sSf -o /dev/null "https://stdhub-zcfb.onrender.com/api/health" || echo "Backend not reachable"
