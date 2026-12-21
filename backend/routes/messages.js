@@ -35,6 +35,16 @@ const globalMessageLimiter = limiter({
   message: { error: "Trop de messages dans le chat global, ralentissez." },
 });
 
+// Per-user cap on direct messages (#136), separate from the global chat budget.
+const privateMessageLimiter = limiter({
+  name: "private-message",
+  windowMs: 60 * 1000,
+  max: 60,
+  keyGenerator: byUser,
+  skip: (req) => Boolean(req.body?.is_global),
+  message: { error: "Trop de messages envoyés, ralentissez." },
+});
+
 // [FILE:name:url:type:size] attachments may only point at our own uploads:
 // Cloudinary over https or this API's /uploads (#139). The frontend filters
 // too, but other clients read the same content.
@@ -271,7 +281,7 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
 });
 
 // Send a message (global or private)
-router.post("/", auth, requirePermission("message:send", "message"), maxLength({ content: 2000 }), globalMessageLimiter, async (req, res) => {
+router.post("/", auth, requirePermission("message:send", "message"), maxLength({ content: 2000 }), globalMessageLimiter, privateMessageLimiter, async (req, res) => {
   const { receiver_id, is_global, reply_to_id = null } = req.body;
   const content = typeof req.body.content === "string" ? req.body.content : "";
   if (!content.trim()) return res.status(400).json({ error: "Message vide." });

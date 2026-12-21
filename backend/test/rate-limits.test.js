@@ -56,4 +56,14 @@ describe("RATE LIMITS — shared Postgres store (#136)", () => {
       expect(res.status, `login ${i}`).to.equal(200);
     }
   });
+
+  it("limits direct messages per account, apart from the global chat budget", async () => {
+    const login = await request(app).post("/api/auth/login").send({ ref: "STD25001", password: "password" });
+    const send = (body) => request(app).post("/api/messages").set("Authorization", `Bearer ${login.body.token}`).send(body);
+    const direct = await send({ receiver_id: 3, content: "salut" });
+    expect(direct.status).to.equal(201);
+    expect(direct.headers["ratelimit-limit"]).to.equal("60");
+    const global = await send({ is_global: true, content: "salut tout le monde" });
+    expect(global.headers["ratelimit-limit"]).to.equal("30");
+  });
 });
