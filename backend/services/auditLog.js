@@ -1,4 +1,5 @@
 const db = require("../db");
+const { encrypt } = require("./crypto");
 
 /**
  * Persists a privileged action (role/email change, deletion, invitations...)
@@ -15,8 +16,9 @@ async function logAdminAction(req, action, targetId = null, details = {}) {
         req.user?.role ?? null,
         action,
         targetId,
-        JSON.stringify(details),
-        req.ip ?? null,
+        // Details can name an account or an identifier typed at login: encrypted.
+        encrypt(JSON.stringify(details)),
+        encrypt(req.clientIp || req.ip || null),
       ],
     );
   } catch (err) {

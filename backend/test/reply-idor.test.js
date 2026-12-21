@@ -2,6 +2,7 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
+const { encrypt } = require("../services/crypto");
 
 const { expect } = chai;
 
@@ -94,7 +95,7 @@ describe("MESSAGES — reply_to_id must not leak foreign private messages", () =
     const { rows } = await db.query(
       `INSERT INTO messages (sender_id, receiver_id, content, is_global, reply_to_id)
        VALUES ($1, $2, $3, FALSE, $4) RETURNING id`,
-      [studentId, teacherId, "ligne historique malveillante", secretId],
+      [studentId, teacherId, encrypt("ligne historique malveillante"), secretId],
     );
     const malformedId = rows[0].id;
 

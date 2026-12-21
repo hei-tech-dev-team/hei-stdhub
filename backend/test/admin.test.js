@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { SEED_IDS, UNKNOWN_ID } = require("./helpers/ids");
 
 const { expect } = chai;
 
@@ -28,7 +29,7 @@ before(async () => {
 
 describe("ADMIN — DELETE /users/:id", () => {
   it("returns 401 without token", async () => {
-    const res = await agent.delete("/api/admin/users/1");
+    const res = await agent.delete(`/api/admin/users/${SEED_IDS.admin}`);
     expect(res.status).to.equal(401);
   });
 
@@ -49,7 +50,7 @@ describe("ADMIN — DELETE /users/:id", () => {
 
   itWithToken("returns 404 when deleting an unknown user", async () => {
     const res = await agent
-      .delete("/api/admin/users/999999")
+      .delete(`/api/admin/users/${UNKNOWN_ID}`)
       .set("Authorization", `Bearer ${adminToken}`);
     expect(res.status).to.equal(404);
   });
@@ -126,13 +127,13 @@ describe("ADMIN — POST /invitations/bulk", () => {
 
 describe("ADMIN — DELETE /invitations/:id", () => {
   it("returns 401 without token", async () => {
-    const res = await agent.delete("/api/admin/invitations/1");
+    const res = await agent.delete(`/api/admin/invitations/${UNKNOWN_ID}`);
     expect(res.status).to.equal(401);
   });
 
   itWithToken("returns 200 for valid deletion", async () => {
     const res = await agent
-      .delete("/api/admin/invitations/999999")
+      .delete(`/api/admin/invitations/${UNKNOWN_ID}`)
       .set("Authorization", `Bearer ${adminToken}`);
     expect([200, 500]).to.include(res.status);
     if (res.status === 200) {
@@ -180,7 +181,7 @@ describe("ADMIN — GET /users with filters", () => {
 describe("ADMIN — PATCH /users/:id/role edge cases", () => {
   itWithToken("returns 404 for non-existent user", async () => {
     const res = await agent
-      .patch("/api/admin/users/999999/role")
+      .patch(`/api/admin/users/${UNKNOWN_ID}/role`)
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ role: "student" });
     expect([404, 500]).to.include(res.status);
@@ -198,7 +199,7 @@ describe("ADMIN — niveaux L1/L2/L3 supprimes", () => {
 
   itWithToken("PATCH /users/:id/level → 404 (route supprimee)", async () => {
     const res = await agent
-      .patch("/api/admin/users/1/level")
+      .patch(`/api/admin/users/${SEED_IDS.admin}/level`)
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ level: "L1" });
     expect(res.status).to.equal(404);

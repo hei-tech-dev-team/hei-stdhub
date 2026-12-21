@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { UNKNOWN_ID } = require("./helpers/ids");
 
 const { expect } = chai;
 
@@ -151,7 +152,7 @@ describe("PUSH — GET /notifications/unread-count", () => {
 
 describe("PUSH — PATCH /notifications/read", () => {
   it("returns 401 without token", async () => {
-    const res = await agent.patch("/api/push/notifications/read").send({ ids: [1] });
+    const res = await agent.patch("/api/push/notifications/read").send({ ids: [UNKNOWN_ID] });
     expect(res.status).to.equal(401);
   });
 
@@ -175,7 +176,7 @@ describe("PUSH — PATCH /notifications/read", () => {
     const res = await agent
       .patch("/api/push/notifications/read")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ ids: [0] });
+      .send({ ids: [UNKNOWN_ID] });
     expect([200, 500]).to.include(res.status);
     if (res.status === 200) {
       expect(res.body.success).to.be.true;

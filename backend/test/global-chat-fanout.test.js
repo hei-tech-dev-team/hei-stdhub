@@ -2,11 +2,12 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
+const { insertUser } = require("../db/seed.dev");
 const { purgeOldNotifications } = require("../services/messagePurgeJob");
 
 const { expect } = chai;
 
-// bcrypt hash of "password", same as db/seed.dev.sql
+// bcrypt hash of "password", same as db/seed.dev.js
 const PASSWORD_HASH = "$2b$10$gjbcSWvJAI698s1zi3ZVxOrvjzbkaAqZIK8jEkDSf6ixszON.EWji";
 
 const login = async (ref) => {
@@ -26,12 +27,11 @@ describe("GLOBAL CHAT — no notification fan-out (#188)", () => {
   let floodToken;
 
   before(async () => {
-    await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role)
-       VALUES ($1, 'Flood', 'Test', 'hei.flood188@gmail.com', 'flood188', $2, 'student')
-       ON CONFLICT (ref) DO NOTHING`,
-      [floodRef, PASSWORD_HASH],
-    );
+    await db.query("DELETE FROM users WHERE ref = $1", [floodRef]);
+    await insertUser(db, {
+      ref: floodRef, nom: "Flood", prenom: "Test", email: "hei.flood188@gmail.com",
+      pseudo: "flood188", password: PASSWORD_HASH, role: "student",
+    });
     [token, floodToken] = await Promise.all([login("PROF001"), login(floodRef)]);
   });
 

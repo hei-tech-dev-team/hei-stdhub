@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { SEED_IDS, UNKNOWN_ID } = require("./helpers/ids");
 
 const { expect } = chai;
 
@@ -61,7 +62,7 @@ describe("MESSAGES — Auth & validation", () => {
 
   describe("GET /messages/private/:id", () => {
     it("retourne 401 sans token", async () => {
-      const res = await agent.get("/api/messages/private/1");
+      const res = await agent.get(`/api/messages/private/${SEED_IDS.admin}`);
       expect(res.status).to.equal(401);
     });
   });
@@ -117,7 +118,7 @@ describe("MESSAGES — Auth & validation", () => {
 
   describe("PATCH /messages/:id/seen", () => {
     it("retourne 401 sans token", async () => {
-      const res = await agent.patch("/api/messages/1/seen");
+      const res = await agent.patch(`/api/messages/${UNKNOWN_ID}/seen`);
       expect(res.status).to.equal(401);
     });
   });
@@ -187,14 +188,14 @@ describe("MESSAGES — Auth & validation", () => {
 
   describe("DELETE /messages/:id", () => {
     it("retourne 401 sans token", async () => {
-      const res = await agent.delete("/api/messages/1");
+      const res = await agent.delete(`/api/messages/${UNKNOWN_ID}`);
       expect(res.status).to.equal(401);
     });
 
     const itDeleteToken = adminToken ? it : it.skip;
     itDeleteToken("retourne 404 pour message inexistant", async () => {
       const res = await agent
-        .delete("/api/messages/999999")
+        .delete(`/api/messages/${UNKNOWN_ID}`)
         .set("Authorization", `Bearer ${adminToken}`);
       expect(res.status).to.equal(404);
       expect(res.body).to.have.property("error");
@@ -221,7 +222,7 @@ describe("MESSAGES — Auth & validation", () => {
 
   describe("POST /messages/global/read", () => {
     it("retourne 401 sans token", async () => {
-      const res = await agent.post("/api/messages/global/read").send({ messageId: 1 });
+      const res = await agent.post("/api/messages/global/read").send({ messageId: UNKNOWN_ID });
       expect(res.status).to.equal(401);
     });
 
@@ -239,7 +240,7 @@ describe("MESSAGES — Auth & validation", () => {
       const res = await agent
         .post("/api/messages/global/read")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ messageId: 1 });
+        .send({ messageId: UNKNOWN_ID });
       expect(res.status).to.equal(200);
       expect(res.body).to.have.property("success", true);
     });

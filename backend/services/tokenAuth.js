@@ -1,6 +1,6 @@
 const jwt = require("jsonwebtoken");
-const db = require("../db");
 const { verifySession } = require("./sessionService");
+const { isUuid } = require("./ids");
 const {
   ACCESS_TOKEN_TTL_SECONDS,
   JWT_ISSUER,
@@ -38,9 +38,9 @@ async function verifyAccessToken(token) {
     return null;
   }
 
-  const userId = Number(decoded?.sub);
+  const userId = decoded?.sub;
   const sid = decoded?.sid;
-  if (!Number.isInteger(userId) || typeof sid !== "string" || !sid) return null;
+  if (!isUuid(userId) || !isUuid(sid)) return null;
 
   const user = await verifySession(sid, userId);
   if (!user) return null;

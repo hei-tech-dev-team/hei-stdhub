@@ -8,6 +8,11 @@ const storage = require("../services/storage");
 const { sendPushToUser } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
 const maxLength = require("../middleware/maxLength");
+const { encrypt, decrypt, openRow, openRows } = require("../services/crypto");
+const { isUuid, uuidParams } = require("../services/ids");
+
+// Encrypted columns of a message row (content and the quoted reply).
+const MESSAGE_FIELDS = ["content", "reply_to_content"];
 const router = express.Router();
 
 // ownership context helper for delete on :id (sender only)
@@ -92,6 +97,8 @@ const notifyMentions = async (content, senderId, senderName, messageId) => {
   );
 };
 
+uuidParams(router, "id", "userId", "contactId");
+
 const REACTIONS_SUBQUERY = `
   (
     SELECT COALESCE(
@@ -164,6 +171,7 @@ router.get("/contacts", auth, requirePermission("user:read", "user"), async (req
 router.get("/global", auth, requirePermission("message:read", "message"), async (req, res) => {
   try {
     const { before, limit = 200 } = req.query;
+    if (before && !isUuid(before)) return res.status(400).json({ error: "Curseur invalide." });
     const msgLimit = Math.min(parseInt(limit) || 200, 500);
     let query, params;
 
@@ -205,7 +213,7 @@ router.get("/global", auth, requirePermission("message:read", "message"), async 
     }
 
     const { rows } = await db.query(query, params);
-    res.json(rows);
+    res.json(openRows(rows, MESSAGE_FIELDS));
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
   }
@@ -215,6 +223,7 @@ router.get("/global", auth, requirePermission("message:read", "message"), async 
 router.get("/private/:userId", auth, requirePermission("message:read", "message"), async (req, res) => {
   try {
     const { before, limit = 100 } = req.query;
+    if (before && !isUuid(before)) return res.status(400).json({ error: "Curseur invalide." });
     const msgLimit = Math.min(parseInt(limit) || 100, 500);
     let query, params;
 
@@ -274,7 +283,7 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
     }
 
     const { rows } = await db.query(query, params);
-    res.json(rows);
+    res.json(openRows(rows, MESSAGE_FIELDS));
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
   }
@@ -289,6 +298,8 @@ router.post("/", auth, requirePermission("message:send", "message"), maxLength({
     return res.status(400).json({ error: "Pièce jointe invalide." });
   if (!is_global && !receiver_id)
     return res.status(400).json({ error: "Destinataire requis." });
+  if ((!is_global && !isUuid(receiver_id)) || (reply_to_id && !isUuid(reply_to_id)))
+    return res.status(400).json({ error: "Identifiant invalide." });
 
   try {
     // A reply may only reference a message the sender is allowed to see:
@@ -315,7 +326,7 @@ router.post("/", auth, requirePermission("message:send", "message"), maxLength({
       );
       if (replyRows.length) {
         replyId = reply_to_id;
-        replyToContent = replyRows[0].content;
+        replyToContent = decrypt(replyRows[0].content);
         replyToSender  = replyRows[0].sender_pseudo;
       } else {
         console.warn(
@@ -327,10 +338,10 @@ router.post("/", auth, requirePermission("message:send", "message"), maxLength({
     const { rows } = await db.query(
       `INSERT INTO messages (sender_id, receiver_id, content, is_global, reply_to_id)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [req.user.id, is_global ? null : receiver_id, content, !!is_global, replyId],
+      [req.user.id, is_global ? null : receiver_id, encrypt(content), !!is_global, replyId],
     );
 
-    const msg = rows[0];
+    const msg = { ...rows[0], content };
 
     const { rows: userRows } = await db.query(
       "SELECT pseudo, avatar, ref, role FROM users WHERE id=$1",
@@ -387,10 +398,11 @@ router.patch("/seen", auth, requirePermission("message:seen", "message"), async 
   const { ids } = req.body;
   if (!Array.isArray(ids) || ids.length === 0)
     return res.status(400).json({ error: "IDs requis." });
+  if (!ids.every(isUuid)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     const { rows } = await db.query(
       `UPDATE messages SET seen=TRUE, seen_at=NOW()
-       WHERE id = ANY($1::int[]) AND receiver_id=$2
+       WHERE id = ANY($1::uuid[]) AND receiver_id=$2
        RETURNING id, sender_id`,
       [ids, req.user.id],
     );
@@ -429,7 +441,7 @@ router.patch("/:id/seen", auth, requirePermission("message:seen", "message"), as
       });
     }
 
-    res.json(rows[0]);
+    res.json(openRow(rows[0], MESSAGE_FIELDS));
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
   }
@@ -441,14 +453,15 @@ router.get("/unread", auth, requirePermission("message:unread", "message"), asyn
     const userId = req.user.id;
 
     const { rows: globalRows } = await db.query(
-      `SELECT COALESCE(g.last_read_msg_id, 0) AS last_read
+      `SELECT g.last_read_msg_id AS last_read
        FROM global_chat_read g WHERE g.user_id=$1`,
       [userId],
     );
-    const lastRead = globalRows[0]?.last_read || 0;
+    // Ids are time-ordered (uuidv7): "after the last read one" is id > it.
+    const lastRead = globalRows[0]?.last_read ?? null;
     const { rows: globalUnread } = await db.query(
       `SELECT COUNT(*)::int AS count FROM messages
-       WHERE is_global=TRUE AND id > $1`,
+       WHERE is_global=TRUE AND ($1::uuid IS NULL OR id > $1)`,
       [lastRead],
     );
 
@@ -486,6 +499,7 @@ router.get("/unread", auth, requirePermission("message:unread", "message"), asyn
 router.post("/global/read", auth, requirePermission("message:read", "message"), async (req, res) => {
   const { messageId } = req.body;
   if (!messageId) return res.status(400).json({ error: "messageId requis." });
+  if (!isUuid(messageId)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     await db.query(
       `INSERT INTO global_chat_read (user_id, last_read_msg_id, updated_at)
@@ -510,12 +524,11 @@ const emitToConversation = (io, msg, event, payload) => {
 
 // add reaction to a message (toggle)
 router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), maxLength({ emoji: 10 }), async (req, res) => {
-  const messageId = parseInt(req.params.id);
+  const messageId = req.params.id;
   const { emoji } = req.body;
   const userId = req.user.id;
 
   if (!emoji?.trim()) return res.status(400).json({ error: "emoji requis." });
-  if (isNaN(messageId)) return res.status(400).json({ error: "messageId invalide." });
 
   try {
     const { rows: visible } = await db.query(
@@ -573,7 +586,7 @@ router.delete("/:id", auth, requirePermission("message:delete", "message"), asyn
   try {
     const { rows } = await db.query(
       `DELETE FROM messages WHERE id=$1 AND sender_id=$2
-       RETURNING id, is_global, receiver_id, sender_id, content`,
+       RETURNING id, is_global, receiver_id, sender_id`,
       [req.params.id, req.user.id],
     );
     if (!rows.length)
@@ -622,6 +635,7 @@ router.get("/favorites", auth, requirePermission("message:favorites", "message")
 router.post("/favorites", auth, requirePermission("message:favorites", "message"), async (req, res) => {
   const { contact_id } = req.body;
   if (!contact_id) return res.status(400).json({ error: "contact_id requis." });
+  if (!isUuid(contact_id)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     const { rows } = await db.query(
       `INSERT INTO chat_favorites (user_id, contact_id) VALUES ($1, $2)

@@ -2,9 +2,8 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
-// Hash of the dev seed password "password" (backend/db/schema.sql seed).
-const SEED_PASSWORD_HASH =
-  "$2b$10$gjbcSWvJAI698s1zi3ZVxOrvjzbkaAqZIK8jEkDSf6ixszON.EWji";
+const { SEED_IDS, insertUser } = require("../db/seed.dev");
+const { decrypt } = require("../services/crypto");
 
 const { expect } = chai;
 
@@ -20,7 +19,8 @@ const as = (token) => ({
   del: (url) => request(app).delete(url).set("Authorization", `Bearer ${token}`),
 });
 
-const DEV_ID = 4; // DEV001 in seed.dev.sql
+const DEV_ID = SEED_IDS.developer;
+const UNKNOWN_ID = "01940000-0000-7000-8000-00000000ffff";
 
 const lastAudit = async (action, targetId) => {
   const { rows } = await db.query(
@@ -28,7 +28,7 @@ const lastAudit = async (action, targetId) => {
      ORDER BY id DESC LIMIT 1`,
     [action, targetId],
   );
-  return rows[0];
+  return rows[0] && { ...rows[0], details: JSON.parse(decrypt(rows[0].details)) };
 };
 
 describe("ADMIN — privileged accounts can only be managed by a developer", () => {
@@ -39,25 +39,18 @@ describe("ADMIN — privileged accounts can only be managed by a developer", () 
 
   before(async () => {
     [adminToken, devToken] = await Promise.all([login("ADMIN001"), login("DEV001")]);
-    const { rows } = await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role)
-       VALUES ('ADMIN987', 'Other', 'Admin', 'other.admin.987@example.com',
-               'other_admin_987', $1, 'admin')
-       RETURNING id`,
-      [SEED_PASSWORD_HASH],
-    );
-    otherAdminId = rows[0].id;
+    otherAdminId = await insertUser(db, {
+      ref: "ADMIN987", nom: "Other", prenom: "Admin", email: "other.admin.987@example.com",
+      pseudo: "other_admin_987", role: "admin",
+    });
   });
 
   beforeEach(async () => {
-    const { rows } = await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role)
-       VALUES ('STD98765', 'Victim', 'Test', 'hei.victim.98765@gmail.com',
-               'victim_98765', 'x', 'student')
-       ON CONFLICT (ref) DO UPDATE SET role='student'
-       RETURNING id`,
-    );
-    victimId = rows[0].id;
+    await db.query("DELETE FROM users WHERE ref = 'STD98765'");
+    victimId = await insertUser(db, {
+      ref: "STD98765", nom: "Victim", prenom: "Test", email: "hei.victim.98765@gmail.com",
+      pseudo: "victim_98765", role: "student", password: "x",
+    });
   });
 
   after(async () => {
@@ -71,7 +64,7 @@ describe("ADMIN — privileged accounts can only be managed by a developer", () 
         .send({ email: "attacker@example.com" });
       expect(res.status).to.equal(403);
       const { rows } = await db.query("SELECT email FROM users WHERE id=$1", [DEV_ID]);
-      expect(rows[0].email).to.not.equal("attacker@example.com");
+      expect(decrypt(rows[0].email)).to.not.equal("attacker@example.com");
     });
 
     it("forbids an admin from changing another admin's email", async () => {
@@ -101,7 +94,7 @@ describe("ADMIN — privileged accounts can only be managed by a developer", () 
 
     it("returns 404 for an unknown user", async () => {
       const res = await as(adminToken)
-        .patch("/api/admin/users/999999/email")
+        .patch(`/api/admin/users/${UNKNOWN_ID}/email`)
         .send({ email: "x@example.com" });
       expect(res.status).to.equal(404);
     });

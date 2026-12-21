@@ -2,10 +2,11 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
+const { insertUser } = require("../db/seed.dev");
 
 const { expect } = chai;
 
-// bcrypt hash of "password", same as db/seed.dev.sql
+// bcrypt hash of "password", same as db/seed.dev.js
 const PASSWORD_HASH = "$2b$10$gjbcSWvJAI698s1zi3ZVxOrvjzbkaAqZIK8jEkDSf6ixszON.EWji";
 
 const login = async (ref) => {
@@ -21,12 +22,11 @@ describe("SUGGESTIONS — anonymous authors stay anonymous to the BDE (#187)", (
   let teacherId;
 
   before(async () => {
-    await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role)
-       VALUES ($1, 'Bde', 'Test', 'hei.bde187@gmail.com', 'bde187', $2, 'bde')
-       ON CONFLICT (ref) DO NOTHING`,
-      [bdeRef, PASSWORD_HASH],
-    );
+    await db.query("DELETE FROM users WHERE ref = $1", [bdeRef]);
+    await insertUser(db, {
+      ref: bdeRef, nom: "Bde", prenom: "Test", email: "hei.bde187@gmail.com",
+      pseudo: "bde187", password: PASSWORD_HASH, role: "bde",
+    });
     [bdeToken, teacherToken] = await Promise.all([login(bdeRef), login("PROF001")]);
     teacherId = (await db.query("SELECT id FROM users WHERE ref = 'PROF001'")).rows[0].id;
 

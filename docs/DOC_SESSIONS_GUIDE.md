@@ -39,20 +39,20 @@ domain. All other calls (business API, Socket.IO) go directly to Render with the
 ### Refresh token
 
 - 32 random bytes encoded as base64url.
-- Stored **hashed with SHA-256** in `sessions.refresh_token_hash`. The plaintext
+- Stored **hashed with SHA-256** in `sessions.refresh_token`. The plaintext
   token only exists in the browser's cookie.
 - `hei_refresh` cookie with `HttpOnly`, `Secure` in production,
   `SameSite=Strict`, `Path=/api/auth`, no `Domain` attribute (host-only cookie),
   and a lifetime of **30 days**.
 - Rotated on every successful refresh. The old hash is kept in
-  `previous_refresh_token_hash` with a **15-second** grace window.
+  `previous_refresh_token` with a **15-second** grace window.
 - Reuse outside the grace window: the session is revoked with reason `reuse`,
   which also disconnects its sockets.
 
 ### CSRF token
 
 - Generated at the same time as the session, stored hashed in
-  `sessions.csrf_token_hash`.
+  `sessions.csrf_token`.
 - Returned to the client on login, registration, and password change. It is kept
   in `localStorage` under `hei_csrf` so it can be shared between tabs.
 - Required in the `X-CSRF-Token` header for `/api/auth/refresh` and
@@ -150,27 +150,27 @@ and `http://localhost:5173` / `http://localhost:3000` outside production.
 
 ## Database
 
-Migration: `database/migration_sessions.sql`.
+Defined in `backend/db/schema.sql`. Column names never say how a value is stored.
 
 | Column | Role |
 |--------|------|
 | `id` | Session UUID, reused in the `sid` claim. |
 | `user_id` | Owner, `ON DELETE CASCADE`. |
-| `refresh_token_hash` | SHA-256 of the current refresh token. |
-| `previous_refresh_token_hash` | SHA-256 of the previous token, for the grace window. |
+| `refresh_token` | SHA-256 of the current refresh token. |
+| `previous_refresh_token` | SHA-256 of the previous token, for the grace window. |
 | `previous_valid_until` | End of the grace window. |
-| `csrf_token_hash` | SHA-256 of the CSRF token. |
+| `csrf_token` | SHA-256 of the CSRF token. |
 | `token_version` | Version expected at creation time. |
-| `user_agent`, `ip` | Context shown in the session list. |
+| `user_agent`, `ip` | Context shown in the session list, encrypted with `DATA_KEY`. |
 | `created_at`, `last_used_at`, `expires_at` | Lifecycle. |
 | `revoked_at`, `revoked_reason` | Revocation and cause (`reuse`, `logout`, `logout_all`, `password_change`, `password_reset`, `role_change`, `email_change`, `expired`, `version`, `limit`). |
 
 Indexes: `(user_id) WHERE revoked_at IS NULL`, `expires_at`, `revoked_at`,
-`previous_refresh_token_hash`.
+`previous_refresh_token`.
 
 The purge deletes rows whose `expires_at` is more than 30 days old or whose
 `revoked_at` is more than 30 days old. It runs every day at 03:30 via
-`node-cron`. In production, apply the migration before deploying the code.
+`node-cron`.
 
 ## Configuration
 

@@ -4,6 +4,8 @@ const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const { logAdminAction } = require("../services/auditLog");
+const { emailLookup, codeLookup, encrypt, openRow, openRows, USER_FIELDS } = require("../services/crypto");
+const { uuidParams } = require("../services/ids");
 const { limiter, byUser } = require("../services/rateLimit");
 const {
       revokeUserSessions,
@@ -11,6 +13,8 @@ const {
 } = require("../services/sessionService");
 
 const router = express.Router();
+
+uuidParams(router, "id");
 
 const invitationLimiter = limiter({
       name: "invitations",
@@ -28,20 +32,15 @@ const PRIVILEGED_ROLES = ["admin", "developer"];
  * Sends the error response itself and returns null when the action is refused.
  */
 const loadManageableTarget = async (req, res) => {
-      const targetId = parseInt(req.params.id, 10);
-      if (!Number.isInteger(targetId)) {
-            res.status(400).json({ error: "Identifiant invalide." });
-            return null;
-      }
       const { rows } = await db.query(
             "SELECT id, ref, role, email FROM users WHERE id=$1",
-            [targetId],
+            [req.params.id],
       );
       if (!rows.length) {
             res.status(404).json({ error: "Utilisateur introuvable." });
             return null;
       }
-      const target = rows[0];
+      const target = openRow(rows[0], USER_FIELDS);
       // Developer-only rule is enforced here; admin/developer self-mgmt
       // and cross-role edits are handled by the route handler.
       if (
@@ -103,8 +102,9 @@ router.get("/users", auth, requirePermission("user:list", "user"), async (req, r
             `;
             const params = [];
             if (q) {
-                  params.push(`%${q}%`);
-                  const filter = ` AND (ref ILIKE $${params.length} OR pseudo ILIKE $${params.length} OR email ILIKE $${params.length})`;
+                  // Emails are encrypted: an email matches exactly, ref and pseudo partially.
+                  params.push(`%${q}%`, emailLookup(q));
+                  const filter = ` AND (ref ILIKE $${params.length - 1} OR pseudo ILIKE $${params.length - 1} OR email_lookup = $${params.length})`;
                   countQuery += filter;
                   query += filter;
             }
@@ -134,7 +134,7 @@ router.get("/users", auth, requirePermission("user:list", "user"), async (req, r
                   db.query(countQuery, params.slice(0, params.length - 2)),
             ]);
             res.json({
-                  users: dataResult.rows,
+                  users: openRows(dataResult.rows, USER_FIELDS),
                   total: parseInt(countResult.rows[0]?.count || 0),
                   limit: pageLimit,
                   offset: pageOffset,
@@ -149,7 +149,7 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       const validRoles = ["student", "teacher", "admin", "bde", "developer"];
       if (!validRoles.includes(role))
             return res.status(400).json({ error: "Rôle invalide." });
-      if (parseInt(req.params.id, 10) === req.user.id)
+      if (req.params.id === req.user.id)
             return res.status(403).json({ error: "Impossible de modifier votre propre rôle." });
       // Granting developer needs a second developer's approval (#131), which
       // does not exist yet: the role is never granted through the API.
@@ -215,12 +215,13 @@ router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"),
             let updated;
             try {
                   await client.query("BEGIN");
+                  const newEmail = email.trim().toLowerCase();
                   const { rows } = await client.query(
-                        `UPDATE users SET email=$1 WHERE id=$2
+                        `UPDATE users SET email=$1, email_lookup=$2 WHERE id=$3
                          RETURNING id, ref, email`,
-                        [email.trim().toLowerCase(), target.id],
+                        [encrypt(newEmail), emailLookup(newEmail), target.id],
                   );
-                  updated = rows[0];
+                  updated = openRow(rows[0], USER_FIELDS);
                   await revokeUserSessions(target.id, "email_change", {
                         client,
                         bumpVersion: false,
@@ -239,13 +240,15 @@ router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"),
             });
             res.json(updated);
       } catch (err) {
+            if (err.code === "23505")
+                  return res.status(409).json({ error: "Email déjà utilisé." });
             console.error("ERREUR PATCH EMAIL:", err.message);
             res.status(500).json({ error: "Erreur serveur." });
       }
 });
 
 router.delete("/users/:id", auth, requirePermission("user:delete", "user"), async (req, res) => {
-      if (parseInt(req.params.id) === req.user.id)
+      if (req.params.id === req.user.id)
             return res
                   .status(400)
                   .json({
@@ -311,6 +314,9 @@ router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrad
       }
 });
 
+// Everything but the code, which is only stored as a digest.
+const INVITATION_FIELDS = "id, role, used, used_by, created_by, max_uses, use_count, expires_at, created_at";
+
 const INVITE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 const INVITE_RANDOM_LENGTH = 10; // "HEI-PROF-" + 10 = 19 chars, fits VARCHAR(20)
 
@@ -338,15 +344,16 @@ router.post("/invitations", auth, requirePermission("user:inviteCreate", "user")
       try {
             const { rows } = await db.query(
                   `INSERT INTO invitations (code, role, max_uses, created_by, expires_at)
-       VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-                  [code, role, uses, req.user.id, expires_at],
+       VALUES ($1, $2, $3, $4, $5) RETURNING ${INVITATION_FIELDS}`,
+                  [codeLookup(code), role, uses, req.user.id, expires_at],
             );
             await logAdminAction(req, "invitation.create", null, {
                   invitation_id: rows[0].id,
                   role,
                   max_uses: uses,
             });
-            res.status(201).json(rows[0]);
+            // Only its digest is stored: the code is shown this once.
+            res.status(201).json({ ...rows[0], code });
       } catch (err) {
             res.status(500).json({ error: "Erreur serveur." });
       }
@@ -382,7 +389,7 @@ router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate"
           `($${paramIdx}, $${paramIdx + 1}, $${paramIdx + 2}, $${paramIdx + 3}, $${paramIdx + 4})`,
         );
         valueParams.push(
-          code,
+          codeLookup(code),
           role,
           uses,
           req.user.id,
@@ -415,7 +422,7 @@ router.get("/invitations", auth, requirePermission("user:list", "user"), async (
 
             const [dataResult, countResult] = await Promise.all([
                   db.query(
-                        `SELECT * FROM invitations ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+                        `SELECT ${INVITATION_FIELDS} FROM invitations ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
                         [pageLimit, pageOffset],
                   ),
                   db.query("SELECT COUNT(*) FROM invitations"),

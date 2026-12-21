@@ -4,8 +4,13 @@ const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const maxLength = require("../middleware/maxLength");
 const { sendPushToUser } = require("../services/notificationService");
+const { encrypt, openRow, openRows } = require("../services/crypto");
 
+const REPORT_FIELDS = ["title", "description"];
+
+const { uuidParams } = require("../services/ids");
 const router = express.Router();
+uuidParams(router, "id");
 
 router.post("/", auth, requirePermission("bugReport:create", "bugReport"), maxLength({ title: 255, description: 5000, page: 255 }), async (req, res) => {
   const { title, description, page, severity } = req.body;
@@ -21,12 +26,13 @@ router.post("/", auth, requirePermission("bugReport:create", "bugReport"), maxLe
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
       [
         req.user.id,
-        title.trim(),
-        description.trim(),
+        encrypt(title.trim()),
+        encrypt(description.trim()),
         page || null,
         severity || "medium",
       ],
     );
+    openRow(rows[0], REPORT_FIELDS);
     res.status(201).json(rows[0]);
 
     const { rows: devUsers } = await db.query(
@@ -73,7 +79,7 @@ router.get("/", auth, requirePermission("bugReport:read", "bugReport"), async (r
       `SELECT COUNT(*)::int AS total FROM bug_reports br ${whereClause}`,
       params.slice(0, -2),
     );
-    res.json({ reports: rows, total: countRows[0]?.total || 0 });
+    res.json({ reports: openRows(rows, REPORT_FIELDS), total: countRows[0]?.total || 0 });
   } catch (err) {
     console.error("ERREUR GET /bug-reports:", err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -92,7 +98,7 @@ router.patch("/:id", auth, requirePermission("bugReport:update", "bugReport"), a
     );
     if (!rows.length)
       return res.status(404).json({ error: "Report introuvable." });
-    res.json(rows[0]);
+    res.json(openRow(rows[0], REPORT_FIELDS));
   } catch (err) {
     console.error("ERREUR PATCH /bug-reports:", err);
     res.status(500).json({ error: "Erreur serveur." });
