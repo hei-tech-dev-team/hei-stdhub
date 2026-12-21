@@ -14,7 +14,7 @@ const { can, canOwn, canModerateCommentOnOwnPost } = require("../../shared/permi
  * Express middleware factory.
  *
  * @param {string}  action    e.g. "post:edit", "user:manage",
- *                            "system:purgeGlobalMessages"
+ *                            "user:delete"
  * @param {string}  resource  Targeted resource, e.g. "post", "comment",
  *                            "message", "user".
  * @param {Function} [getContext] Optional context passed to the

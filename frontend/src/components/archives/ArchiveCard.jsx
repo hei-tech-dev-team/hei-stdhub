@@ -1,3 +1,4 @@
+import { safeUrl } from "../../utils/safeUrl";
 import React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -42,7 +43,7 @@ export default function ArchiveCard({ post }) {
           </div>
 
           <a
-            href={isFile ? `/${post.file_path}` : post.link}
+            href={safeUrl(isFile ? `/${post.file_path}` : post.link) ?? undefined}
             target={isFile ? "_self" : "_blank"}
             rel="noopener noreferrer"
             className="flex items-center gap-2 text-navy hover:text-navy-dark transition-colors text-xs font-medium"

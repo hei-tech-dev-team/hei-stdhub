@@ -253,12 +253,12 @@ describe("SECURITY — Input validation", () => {
     expect([400, 500]).to.include(res.status);
   });
 
-  itWithToken("handles long message content", async () => {
+  itWithToken("rejects message content over the length limit", async () => {
     const res = await agent
       .post("/api/messages")
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ content: "A".repeat(10000), is_global: true });
-    expect(res.status).to.equal(201);
+    expect(res.status).to.equal(400);
   });
 
   itWithToken("handles unicode message content", async () => {

@@ -1,7 +1,10 @@
+DROP TABLE IF EXISTS sessions CASCADE;
 DROP TABLE IF EXISTS messages    CASCADE;
 DROP TABLE IF EXISTS message_reactions CASCADE;
 DROP TABLE IF EXISTS submissions CASCADE;
 DROP TABLE IF EXISTS supports    CASCADE;
+DROP TABLE IF EXISTS post_reactions   CASCADE;
+DROP TABLE IF EXISTS post_attachments CASCADE;
 DROP TABLE IF EXISTS posts       CASCADE;
 DROP TABLE IF EXISTS password_reset_tokens CASCADE;
 DROP TABLE IF EXISTS invitations CASCADE;
@@ -10,9 +13,13 @@ DROP TABLE IF EXISTS users       CASCADE;
 
 DROP TYPE IF EXISTS user_role   CASCADE;
 DROP TYPE IF EXISTS post_type   CASCADE;
+DROP TYPE IF EXISTS attachment_kind CASCADE;
+DROP TYPE IF EXISTS reaction_kind   CASCADE;
 
 CREATE TYPE user_role   AS ENUM ('student', 'teacher', 'admin', 'bde', 'developer');
-CREATE TYPE post_type   AS ENUM ('cours', 'td', 'examen');
+CREATE TYPE post_type   AS ENUM ('post', 'announcement');
+CREATE TYPE attachment_kind AS ENUM ('image', 'file');
+CREATE TYPE reaction_kind   AS ENUM ('like', 'haha', 'dislike', 'sad');
 
 CREATE TABLE users (
   id         SERIAL       PRIMARY KEY,
@@ -26,6 +33,7 @@ CREATE TABLE users (
   avatar     VARCHAR      NULL,
   ues        TEXT[]       DEFAULT '{}',
   first_login BOOLEAN NOT NULL DEFAULT TRUE,
+  must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   token_version INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMP    NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMP    NOT NULL DEFAULT NOW(),
@@ -41,6 +49,28 @@ CREATE TABLE users (
   )
 );
 
+CREATE TABLE sessions (
+  id                          UUID         PRIMARY KEY,
+  user_id                     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  refresh_token_hash          CHAR(64)     NOT NULL UNIQUE,
+  previous_refresh_token_hash CHAR(64)     NULL,
+  previous_valid_until        TIMESTAMPTZ  NULL,
+  csrf_token_hash             CHAR(64)     NOT NULL,
+  token_version               INTEGER      NOT NULL,
+  user_agent                  VARCHAR(512) NULL,
+  ip                          VARCHAR(64)  NULL,
+  created_at                  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  last_used_at                TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  expires_at                  TIMESTAMPTZ  NOT NULL,
+  revoked_at                  TIMESTAMPTZ  NULL,
+  revoked_reason              VARCHAR(32)  NULL
+);
+
+CREATE INDEX idx_sessions_user_active ON sessions(user_id) WHERE revoked_at IS NULL;
+CREATE INDEX idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX idx_sessions_revoked ON sessions(revoked_at);
+CREATE INDEX idx_sessions_previous_hash ON sessions(previous_refresh_token_hash);
+
 CREATE TABLE password_reset_tokens (
   id         SERIAL       PRIMARY KEY,
   user_id    INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -50,29 +80,39 @@ CREATE TABLE password_reset_tokens (
   created_at TIMESTAMP    NOT NULL DEFAULT NOW()
 );
 
+-- Feed posts (database/migration_posts.sql). Course material lives in supports.
 CREATE TABLE posts (
-  id          SERIAL       PRIMARY KEY,
-  title       VARCHAR(255) NOT NULL,
-  description TEXT         NULL,
-  ue          VARCHAR(30)  NOT NULL,
-  type        post_type    NOT NULL,
-  file_name   VARCHAR(255) NULL,
-  file_path   VARCHAR(500) NULL,
-  link        VARCHAR(500) NULL,
-  author_id   INTEGER      NULL REFERENCES users(id) ON DELETE SET NULL,
-  created_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
-  updated_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
-  CONSTRAINT chk_post_source CHECK (
-    file_path IS NOT NULL OR link IS NOT NULL
-  ),
-  CONSTRAINT chk_post_ue CHECK (ue IN (
-    'WEB1','WEB2','WEB3',
-    'PROG1','PROG2-POO','PROG2-API','PROG3','PROG4','PROG5',
-    'SYS1','SYS2','SYS3',
-    'DONNEES1','DONNEES2',
-    'THEORIE1-P1','THEORIE1-P2',
-    'MGT2','IA1','MOB1','SECU1','SECU2'
-  ))
+  id          SERIAL      PRIMARY KEY,
+  author_id   INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+  type        post_type   NOT NULL,
+  title       VARCHAR(150),
+  content     TEXT        NOT NULL,
+  is_pinned   BOOLEAN     NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  TIMESTAMPTZ,
+  deleted_at  TIMESTAMPTZ,
+  CONSTRAINT posts_announcement_requires_title
+    CHECK (type = 'post' OR title IS NOT NULL)
+);
+
+CREATE TABLE post_attachments (
+  id            SERIAL PRIMARY KEY,
+  post_id       INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  kind          attachment_kind NOT NULL,
+  url           TEXT NOT NULL,
+  file_name     TEXT,
+  mime_type     VARCHAR(150),
+  storage_key   TEXT NOT NULL,
+  resource_type VARCHAR(20),
+  size_bytes    INTEGER
+);
+
+CREATE TABLE post_reactions (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  kind        reaction_kind NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, post_id)
 );
 
 CREATE TABLE supports (
@@ -112,10 +152,10 @@ CREATE TABLE messages (
   )
 );
 
-CREATE INDEX idx_posts_ue      ON posts(ue);
-CREATE INDEX idx_posts_type    ON posts(type);
-CREATE INDEX idx_posts_author  ON posts(author_id);
-CREATE INDEX idx_posts_created ON posts(created_at DESC);
+CREATE INDEX idx_posts_feed    ON posts(created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX idx_posts_pinned  ON posts(created_at DESC, id DESC) WHERE is_pinned AND deleted_at IS NULL;
+CREATE INDEX idx_post_attachments_post    ON post_attachments(post_id);
+CREATE INDEX idx_post_reactions_post_kind ON post_reactions(post_id, kind);
 CREATE INDEX idx_supports_ue   ON supports(ue);
 CREATE INDEX idx_msg_global    ON messages(is_global);
 CREATE INDEX idx_msg_sender    ON messages(sender_id);
@@ -148,6 +188,7 @@ CREATE TABLE IF NOT EXISTS suggestions (
   anonyme       BOOLEAN NOT NULL DEFAULT FALSE,
   statut        VARCHAR(20) NOT NULL DEFAULT 'recu',
   justification TEXT NULL,
+  archived_at   TIMESTAMP NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
 );
@@ -257,3 +298,10 @@ CREATE TRIGGER trg_users_updated_at
 CREATE TRIGGER trg_posts_updated_at
   BEFORE UPDATE ON posts
   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+-- Shared rate-limit counters (services/rateLimit.js)
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key      VARCHAR(255) PRIMARY KEY,
+  hits     INTEGER      NOT NULL,
+  reset_at TIMESTAMPTZ  NOT NULL
+);

@@ -8,23 +8,39 @@ const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MAX_FILES = 5;
 const UPLOAD_ROOT = path.join(__dirname, "..", "uploads");
 
-const ALLOWED_MIMES = new Set([
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "image/webp",
-    "application/pdf",
-    "application/msword",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.ms-excel",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.ms-powerpoint",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "text/plain",
-    "text/csv",
-    "application/zip",
-    "application/x-zip-compressed",
-]);
+// Allowed types: the declared MIME must match the file's magic bytes (#138),
+// and the stored extension comes from this table, never from the client.
+const startsWith = (buf, bytes, offset = 0) => bytes.every((b, i) => buf[offset + i] === b);
+const ZIP = [0x50, 0x4b, 0x03, 0x04];
+const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]; // legacy Office
+const isZip = (b) => startsWith(b, ZIP);
+const isOle = (b) => startsWith(b, OLE);
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const isText = (b) => {
+    if (b.includes(0)) return false;
+    try { utf8.decode(b); return true; } catch { return false; }
+};
+const ALLOWED_TYPES = {
+    "image/jpeg": { ext: ".jpg", check: (b) => startsWith(b, [0xff, 0xd8, 0xff]) },
+    "image/png": { ext: ".png", check: (b) => startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) },
+    "image/gif": { ext: ".gif", check: (b) => startsWith(b, [0x47, 0x49, 0x46, 0x38]) },
+    "image/webp": { ext: ".webp", check: (b) => startsWith(b, [0x52, 0x49, 0x46, 0x46]) && startsWith(b, [0x57, 0x45, 0x42, 0x50], 8) },
+    "application/pdf": { ext: ".pdf", check: (b) => startsWith(b, [0x25, 0x50, 0x44, 0x46, 0x2d]) },
+    "application/msword": { ext: ".doc", check: isOle },
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": { ext: ".docx", check: isZip },
+    "application/vnd.ms-excel": { ext: ".xls", check: isOle },
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": { ext: ".xlsx", check: isZip },
+    "application/vnd.ms-powerpoint": { ext: ".ppt", check: isOle },
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": { ext: ".pptx", check: isZip },
+    "text/plain": { ext: ".txt", check: isText },
+    "text/csv": { ext: ".csv", check: isText },
+    "application/zip": { ext: ".zip", check: isZip },
+    "application/x-zip-compressed": { ext: ".zip", check: isZip },
+};
+
+/** True when the buffer really is the declared, allowed type. */
+const contentMatchesType = (file) => Boolean(ALLOWED_TYPES[file.mimetype]?.check(file.buffer));
+
 
 const useCloudinary = [
     "CLOUDINARY_CLOUD_NAME",
@@ -50,7 +66,7 @@ const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_FILE_SIZE, files: MAX_FILES },
     fileFilter: (req, file, cb) => {
-        if (ALLOWED_MIMES.has(file.mimetype)) return cb(null, true);
+        if (ALLOWED_TYPES[file.mimetype]) return cb(null, true);
         cb(new Error("Type de fichier non autorisé."));
     },
 });
@@ -58,7 +74,11 @@ const upload = multer({
 function wrap(handler) {
     return (req, res, next) => {
         handler(req, res, (err) => {
-        if (!err) return next();
+        if (!err) {
+            const files = req.files || (req.file ? [req.file] : []);
+            if (files.every(contentMatchesType)) return next();
+            return res.status(400).json({ error: "Le contenu du fichier ne correspond pas à son type." });
+        }
         const message =
             err.code === "LIMIT_FILE_SIZE"
             ? "Fichier trop volumineux (10 Mo max)."
@@ -99,8 +119,7 @@ async function saveFile(file, folder) {
         };
     }
 
-    const ext = path.extname(file.originalname) || "";
-    const name = crypto.randomBytes(16).toString("hex") + ext;
+    const name = crypto.randomBytes(16).toString("hex") + ALLOWED_TYPES[file.mimetype].ext;
     const dir = path.join(UPLOAD_ROOT, folder);
     await fs.promises.mkdir(dir, { recursive: true });
     await fs.promises.writeFile(path.join(dir, name), file.buffer);
@@ -128,4 +147,4 @@ async function removeFile(key, resourceType = "image") {
     }
 }
 
-module.exports = { single, many, saveFile, removeFile };
+module.exports = { single, many, saveFile, removeFile, contentMatchesType };

@@ -3,21 +3,39 @@ const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
-const jwt = require("jsonwebtoken");
-const rateLimit = require("express-rate-limit");
-const { ipKeyGenerator } = rateLimit;
+const { ipKeyGenerator } = require("express-rate-limit");
+const { limiter } = require("../services/rateLimit");
+const { logAdminAction } = require("../services/auditLog");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
+
+// Identity fields match the users columns; 128 caps the password hashed by bcrypt.
+const IDENTITY_LIMITS = { ref: 20, nom: 100, prenom: 100, email: 150, pseudo: 50, password: 128 };
 const { can } = require("../../shared/permissions");
 const multer = require("multer");
 const { sendPasswordResetEmail } = require("../services/mailer");
 const { sendPushToUser } = require("../services/notificationService");
+const { signAccessToken, verifyAccessToken } = require("../services/tokenAuth");
 const {
-  signAccessToken,
-  verifyAccessToken,
-  revokeUserTokens,
-} = require("../services/tokenAuth");
+  createSession,
+  publicUser,
+  rotateSession,
+  revokeSessionByRefreshToken,
+  revokeOwnedSession,
+  revokeUserSessions,
+  revokeAllForUser,
+  disconnectUser,
+  listSessions,
+  invalidateUserCache,
+} = require("../services/sessionService");
+const {
+  ACCESS_TOKEN_TTL_SECONDS,
+  REFRESH_COOKIE_NAME,
+  cookieOptions,
+  clearCookieOptions,
+} = require("../config/auth");
 
 const SECURITY_QUESTIONS = [
   { key: "prev_school", question: "Quel est le nom de votre établissement précédent ?" },
@@ -110,9 +128,115 @@ const genericForgotPasswordResponse = {
 
 const router = express.Router();
 
-const makeToken = signAccessToken;
+// Same origins as CORS (#141): localhost only outside production.
+const ORIGIN_ALLOWLIST = [
+  process.env.CLIENT_URL,
+  ...(process.env.CORS_ORIGINS || "").split(","),
+  ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173", "http://localhost:3000"]),
+]
+  .map((o) => o?.trim())
+  .filter(Boolean);
 
+const parseCookies = (header) => {
+  const cookies = {};
+  if (!header) return cookies;
+  header.split(";").forEach((part) => {
+    const index = part.indexOf("=");
+    if (index === -1) return;
+    const key = part.slice(0, index).trim();
+    if (!key) return;
+    try {
+      cookies[key] = decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      cookies[key] = part.slice(index + 1).trim();
+    }
+  });
+  return cookies;
+};
+
+const getRefreshCookie = (req) =>
+  parseCookies(req.headers.cookie)[REFRESH_COOKIE_NAME] || null;
+
+const checkOrigin = (req) => {
+  const origin = req.get("origin");
+  return !origin || ORIGIN_ALLOWLIST.includes(origin);
+};
+
+const clientKey = (req) => ipKeyGenerator(req.clientIp || req.ip);
+
+const issueSession = async (
+  req,
+  res,
+  user,
+  { status = 200, extra = {}, client } = {},
+) => {
+  const session = await createSession({
+    user,
+    req,
+    client,
+    io: req.app.get("io"),
+  });
+  res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
+  res.set("Cache-Control", "no-store");
+  return res.status(status).json({
+    token: signAccessToken({
+      id: user.id,
+      session_id: session.id,
+      token_version: user.token_version ?? 0,
+    }),
+    expires_in: ACCESS_TOKEN_TTL_SECONDS,
+    csrf_token: session.csrfToken,
+    user: publicUser(user),
+    ...extra,
+  });
+};
+
+// Failed logins per account, whatever the IP (#136): stops a distributed
+// password guess on one ref. Successful logins are not counted.
 const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
+
+// Members sign in with their school ref, email or pseudo (#182).
+const LOGIN_FIELDS = `id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
+              token_version, must_change_password`;
+const findLoginUser = async (identifier) => {
+  const value = String(identifier || "").trim();
+  if (!value) return null;
+  const where = value.includes("@")
+    ? ["lower(email) = lower($1)", value]
+    : REF_FORMAT.test(value.toUpperCase())
+      ? ["ref = $1", value.toUpperCase()]
+      : ["lower(pseudo) = lower($1)", value];
+  const { rows } = await db.query(`SELECT ${LOGIN_FIELDS} FROM users WHERE ${where[0]}`, [where[1]]);
+  return rows[0] || null;
+};
+
+// Failed logins per account, whatever the IP or the identifier used: the key
+// is the resolved account, so switching between ref, email and pseudo does
+// not reset the budget. Successful logins are not counted (#136, #182).
+const LOGIN_MAX_FAILURES = 10;
+const loginAccountLimiter = limiter({
+  name: "login-account",
+  windowMs: 15 * 60 * 1000,
+  max: LOGIN_MAX_FAILURES,
+  skipSuccessfulRequests: true,
+  keyGenerator: async (req) => {
+    req.loginUser = await findLoginUser(req.body?.ref);
+    if (req.loginUser) return `user:${req.loginUser.id}`;
+    return `unknown:${String(req.body?.ref || "").trim().toLowerCase() || clientKey(req)}`;
+  },
+  handler: async (req, res, next, options) => {
+    if (req.rateLimit.used === options.limit + 1)
+      await logAdminAction(req, "auth.login.locked", req.loginUser?.id ?? null, { identifier: String(req.body?.ref || "").slice(0, 150) });
+    res.status(options.statusCode).json(options.message);
+  },
+  message: { error: "Trop de tentatives sur ce compte, réessayez dans 15 minutes." },
+});
+
+// Progressive delay before answering after a few failures, same for known and
+// unknown accounts so timing reveals nothing.
+const LOGIN_DELAY_STEP_MS = process.env.NODE_ENV === "test" ? 5 : 500;
+const loginDelay = (used) =>
+  new Promise((r) => setTimeout(r, Math.min(Math.max(used - 3, 0) * LOGIN_DELAY_STEP_MS, 8 * LOGIN_DELAY_STEP_MS)));
 
 // Hash bcrypt factice : comparé quand la référence n'existe pas, pour que le
 // temps de réponse ne révèle pas l'existence du compte (anti-énumération).
@@ -121,12 +245,14 @@ const DUMMY_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy
 const hashResetToken = (token) =>
   crypto.createHash("sha256").update(token).digest("hex");
 
-const resetPasswordLimiter = rateLimit({
+const resetPasswordLimiter = limiter({
+  name: "reset-password",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 6,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientKey,
 });
 
 const tryGetAdminFromToken = async (req) => {
@@ -148,7 +274,7 @@ const INVITE_ROLE_LABELS = {
   bde: "BDE",
 };
 
-router.post("/register", async (req, res) => {
+router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
   const {
     ref,
     nom,
@@ -161,12 +287,15 @@ router.post("/register", async (req, res) => {
     ues,
   } = req.body;
 
-  if (!ref || !nom || !prenom || !email || !pseudo || !password)
-    return res.status(400).json({ error: "Tous les champs sont requis." });
-
   const adminUser = await tryGetAdminFromToken(req);
+  // Accounts created by an admin get a random one-time password, never one
+  // chosen in the client (it used to be a constant shipped in the bundle).
+  const adminCreated = !inviteCode && Boolean(adminUser);
+  if (!ref || !nom || !prenom || !email || !pseudo || (!password && !adminCreated))
+    return res.status(400).json({ error: "Tous les champs sont requis." });
   if (!inviteCode && !adminUser)
     return res.status(400).json({ error: "Code d'invitation requis." });
+  const temporaryPassword = adminCreated ? crypto.randomBytes(12).toString("base64url") : null;
 
   const refUpper = String(ref).trim().toUpperCase();
   const emailLower = String(email).trim().toLowerCase();
@@ -277,11 +406,11 @@ router.post("/register", async (req, res) => {
       return res.status(409).json({ error: "Pseudo déjà pris." });
     }
 
-    const hash = await bcrypt.hash(password, 10);
+    const hash = await bcrypt.hash(temporaryPassword || password, 10);
     const { rows } = await client.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, ues)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
- RETURNING id, ref, nom, prenom, email, pseudo, role, ues, first_login`,
+      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, ues, must_change_password)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+ RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, first_login, token_version`,
       [
         refUpper,
         capitalize(nom),
@@ -291,6 +420,7 @@ router.post("/register", async (req, res) => {
         hash,
         role,
         ues || [],
+        adminCreated,
       ],
     );
 
@@ -319,10 +449,18 @@ router.post("/register", async (req, res) => {
 
     try {
       const io = req.app.get("io");
-      if (io) io.emit("user:registered", newUser);
+      // Only the admin panel listens; the payload carries email and full name.
+      if (io) io.to("user-admins").emit("user:registered", newUser);
     } catch (_) {}
 
-    res.status(201).json({ token: makeToken(newUser), user: newUser, first_login: true });
+    if (adminCreated) {
+      // Shown once to the admin, who hands it over; never a session for the admin.
+      return res.status(201).json({ user: publicUser(newUser), temporary_password: temporaryPassword });
+    }
+    return issueSession(req, res, newUser, {
+      status: 201,
+      extra: { first_login: true },
+    });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     console.error(err);
@@ -332,33 +470,20 @@ router.post("/register", async (req, res) => {
   }
 });
 
-router.post("/login", async (req, res) => {
+router.post("/login", maxLength({ ref: 150, password: 128 }), loginAccountLimiter, async (req, res) => {
   const { ref, password } = req.body;
   if (!ref || !password)
-    return res.status(400).json({ error: "Référence et mot de passe requis." });
-  if (ref.includes("@"))
-    return res.status(400).json({ error: "Veuillez entrer votre référence, pas votre email." });
-
-  const refUpper = String(ref).trim().toUpperCase();
-  if (!REF_FORMAT.test(refUpper))
-    return res.status(400).json({ error: "Format de référence invalide." });
+    return res.status(400).json({ error: "Identifiant et mot de passe requis." });
 
   try {
-    const { rows } = await db.query(
-      `SELECT id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
-              token_version
-       FROM users WHERE ref=$1`,
-      [refUpper],
-    );
-
-    if (!rows.length) {
-      await bcrypt.compare(password, DUMMY_HASH);
-      return res.status(401).json({ error: "Référence ou mot de passe incorrect." });
+    await loginDelay(req.rateLimit?.used ?? 0);
+    const user = req.loginUser;
+    // Same message, status and bcrypt cost whether the account exists or not.
+    const valid = await bcrypt.compare(String(password), user?.password || DUMMY_HASH);
+    if (!user || !valid) {
+      await logAdminAction(req, "auth.login.failed", user?.id ?? null, { identifier: String(ref).slice(0, 150) });
+      return res.status(401).json({ error: "Identifiant ou mot de passe incorrect." });
     }
-
-    const user = rows[0];
-    if (!(await bcrypt.compare(password, user.password)))
-      return res.status(401).json({ error: "Référence ou mot de passe incorrect." });
 
     const isFirstLogin = user.first_login;
     if (isFirstLogin) {
@@ -373,12 +498,12 @@ router.post("/login", async (req, res) => {
       developer: user.role === "developer",
     };
 
-    const { password: _, first_login: __, token_version: ___, ...safeUser } = user;
-    res.json({
-      token: makeToken({ ...safeUser, token_version: user.token_version }),
-      user: safeUser,
-      first_login: isFirstLogin,
-      access,
+    return issueSession(req, res, user, {
+      extra: {
+        first_login: isFirstLogin,
+        must_change_password: user.must_change_password,
+        access,
+      },
     });
   } catch (err) {
     console.error(err);
@@ -386,12 +511,134 @@ router.post("/login", async (req, res) => {
   }
 });
 
-const forgotPasswordLimiter = rateLimit({
+router.post("/refresh", async (req, res) => {
+  if (!checkOrigin(req))
+    return res.status(403).json({ error: "Origine non autorisée." });
+
+  const refreshToken = getRefreshCookie(req);
+  const csrfToken = req.get("x-csrf-token");
+  if (!refreshToken)
+    return res.status(401).json({ error: "Session absente." });
+  if (!csrfToken)
+    return res.status(403).json({ error: "Jeton CSRF manquant." });
+
+  try {
+    const result = await rotateSession({
+      refreshToken,
+      csrfToken,
+      req,
+      io: req.app.get("io"),
+    });
+
+    if (result.error) {
+      if (result.error === "csrf")
+        return res.status(403).json({ error: "Jeton CSRF invalide." });
+      res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+      return res.status(401).json({ error: "Session expirée ou invalide." });
+    }
+
+    if (result.refreshToken)
+      res.cookie(
+        REFRESH_COOKIE_NAME,
+        result.refreshToken,
+        cookieOptions(),
+      );
+    res.set("Cache-Control", "no-store");
+    return res.json({
+      token: signAccessToken({
+        id: result.user.id,
+        session_id: result.sessionId,
+        token_version: result.tokenVersion,
+      }),
+      expires_in: ACCESS_TOKEN_TTL_SECONDS,
+      user: publicUser(result.user),
+    });
+  } catch (err) {
+    console.error("ERREUR /auth/refresh:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.post("/logout", async (req, res) => {
+  if (!checkOrigin(req))
+    return res.status(403).json({ error: "Origine non autorisée." });
+
+  try {
+    const refreshToken = getRefreshCookie(req);
+    const csrfToken = req.get("x-csrf-token");
+    if (refreshToken && csrfToken) {
+      await revokeSessionByRefreshToken({
+        refreshToken,
+        csrfToken,
+        reason: "logout",
+        io: req.app.get("io"),
+      });
+    }
+  } catch (err) {
+    console.error("ERREUR /auth/logout:", err.message);
+  }
+  res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+  return res.status(204).end();
+});
+
+router.post("/logout-all", auth, requirePermission("user:edit", "user"), async (req, res) => {
+  try {
+    await revokeAllForUser(
+      req.user.id,
+      "logout_all",
+      req.app.get("io"),
+    );
+  } catch (err) {
+    console.error("ERREUR /auth/logout-all:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+  res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+  return res.status(204).end();
+});
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.get("/sessions", auth, requirePermission("user:read", "user"), async (req, res) => {
+  try {
+    const sessions = await listSessions(req.user.id, req.user.sid);
+    res.set("Cache-Control", "no-store");
+    return res.json(sessions);
+  } catch (err) {
+    console.error("ERREUR GET /auth/sessions:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.delete("/sessions/:id", auth, requirePermission("user:edit", "user"), async (req, res) => {
+  if (!UUID_PATTERN.test(req.params.id))
+    return res.status(404).json({ error: "Session introuvable." });
+
+  try {
+    const revoked = await revokeOwnedSession(
+      req.user.id,
+      req.params.id,
+      req.app.get("io"),
+    );
+    if (!revoked)
+      return res.status(404).json({ error: "Session introuvable." });
+    if (req.params.id === req.user.sid)
+      res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+    return res.status(204).end();
+  } catch (err) {
+    console.error("ERREUR DELETE /auth/sessions:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+const forgotPasswordLimiter = limiter({
+  name: "forgot-password",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 4,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientKey,
 });
 
 router.post("/forgot-password/send-email", forgotPasswordLimiter, async (req, res) => {
@@ -467,8 +714,8 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
       [email],
     );
 
-    if (!rows.length)
-      return res.json({ message: "Si un compte existe, un code vous sera envoye." });
+    const generic = { message: "Si un compte existe, un code vous sera envoye." };
+    if (!rows.length) return res.json(generic);
 
     const user = rows[0];
     const code = generateResetCode();
@@ -490,7 +737,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
       type: "reset-code",
     }).catch((err) => console.error("sendPushToUser error (auth):", err?.message));
 
-    res.json({ message: "Code de verification envoye." });
+    res.json(generic);
   } catch (err) {
     console.error("forgot-password error:", err?.message || err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -498,16 +745,25 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
 });
 
 // Forgot password — step 2: verify the 6-character code
-const verifyCodeLimiter = rateLimit({
+// The email-keyed limiter stops code guessing on one account; this one stops
+// a single client from cycling through many emails (M-04).
+const verifyCodeIpLimiter = limiter({
+  name: "verify-code-ip",
+  windowMs: 5 * 60 * 1000,
+  max: process.env.NODE_ENV === "test" ? 10000 : 20,
+});
+
+const verifyCodeLimiter = limiter({
+  name: "verify-code-email",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 6,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || ipKeyGenerator(req),
+  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || clientKey(req),
 });
 
-router.post("/forgot-password/verify-code", verifyCodeLimiter, async (req, res) => {
+router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimiter, async (req, res) => {
   const { email, code } = req.body;
   if (!email || !code)
     return res.status(400).json({ error: "Email et code requis." });
@@ -519,10 +775,8 @@ router.post("/forgot-password/verify-code", verifyCodeLimiter, async (req, res) 
       "SELECT id FROM users WHERE email=$1",
       [email.trim().toLowerCase()],
     );
-    if (!users.length)
-      return res.status(404).json({ error: "Aucun compte trouve avec cet email." });
-
-    const userId = users[0].id;
+    // Unknown email and wrong code get the same answer (M-02).
+    const userId = users[0]?.id ?? null;
     const codeHash = hashResetToken(sanitizedCode);
 
     const { rows: tokens } = await db.query(
@@ -577,7 +831,7 @@ router.get("/reset-password/:token", async (req, res) => {
   }
 });
 
-router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
+router.post("/reset-password", resetPasswordLimiter, maxLength({ token: 200, newPassword: 128 }), async (req, res) => {
   const { token, newPassword } = req.body;
 
   if (!token || !newPassword)
@@ -604,12 +858,14 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
     const client = await db.pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("UPDATE users SET password=$1 WHERE id=$2", [
-        hash,
-        resetToken.user_id,
-      ]);
-      // Log out every existing session of this account.
-      await revokeUserTokens(resetToken.user_id, client);
+      await client.query(
+        "UPDATE users SET password=$1, token_version = token_version + 1 WHERE id=$2",
+        [hash, resetToken.user_id],
+      );
+      await revokeUserSessions(resetToken.user_id, "password_reset", {
+        client,
+        bumpVersion: false,
+      });
       await client.query(
         `UPDATE password_reset_tokens
          SET used_at=NOW()
@@ -623,6 +879,12 @@ router.post("/reset-password", resetPasswordLimiter, async (req, res) => {
     } finally {
       client.release();
     }
+
+    disconnectUser(
+      req.app.get("io"),
+      resetToken.user_id,
+      "password_reset",
+    );
 
     sendPushToUser(resetToken.user_id, {
       title: "Mot de passe modifié",
@@ -669,7 +931,7 @@ router.post("/verify-invite", async (req, res) => {
   }
 });
 
-router.patch("/profile", auth, requirePermission("user:edit", "user"), async (req, res) => {
+router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength({ pseudo: 50 }), async (req, res) => {
   const { pseudo } = req.body;
   if (!pseudo?.trim()) return res.status(400).json({ error: "Pseudo requis." });
   try {
@@ -685,13 +947,14 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), async (re
        RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
       [pseudo.trim(), req.user.id],
     );
+    invalidateUserCache(req.user.id);
     res.json(rows[0]);
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
   }
 });
 
-router.patch("/password", auth, requirePermission("user:edit", "user"), async (req, res) => {
+router.patch("/password", auth, requirePermission("user:edit", "user"), maxLength({ current: 128, newPassword: 128 }), async (req, res) => {
   const { current, newPassword } = req.body;
   if (!current || !newPassword)
     return res.status(400).json({ error: "Champs requis." });
@@ -705,15 +968,60 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), async (r
       return res.status(404).json({ error: "Utilisateur introuvable." });
     if (!(await bcrypt.compare(current, rows[0].password)))
       return res.status(401).json({ error: "Mot de passe actuel incorrect." });
+    if (newPassword === current)
+      return res.status(400).json({ error: "Le nouveau mot de passe doit être différent." });
     const hash = await bcrypt.hash(newPassword, 10);
-    const { rows: updated } = await db.query(
-      `UPDATE users SET password=$1, token_version = token_version + 1 WHERE id=$2
-       RETURNING id, ref, role, pseudo, ues, token_version`,
-      [hash, req.user.id],
+    const client = await db.pool.connect();
+    let user;
+    let session;
+    try {
+      await client.query("BEGIN");
+      const { rows: updated } = await client.query(
+        `UPDATE users SET password=$1, must_change_password = FALSE,
+                token_version = token_version + 1 WHERE id=$2
+         RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, token_version`,
+        [hash, req.user.id],
+      );
+      user = updated[0];
+      await revokeUserSessions(user.id, "password_change", {
+        client,
+        bumpVersion: false,
+      });
+      session = await createSession({
+        user,
+        req,
+        client,
+        io: req.app.get("io"),
+      });
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
+    res.set("Cache-Control", "no-store");
+    disconnectUser(
+      req.app.get("io"),
+      user.id,
+      "password_change",
+      false,
     );
-    // Other sessions are revoked; this one gets a fresh token.
-    res.json({ message: "Mot de passe mis à jour.", token: makeToken(updated[0]) });
+    res.json({
+      message: "Mot de passe mis à jour.",
+      token: signAccessToken({
+        id: user.id,
+        session_id: session.id,
+        token_version: user.token_version,
+      }),
+      expires_in: ACCESS_TOKEN_TTL_SECONDS,
+      csrf_token: session.csrfToken,
+      user: publicUser(user),
+    });
   } catch (err) {
+    console.error("ERREUR /auth/password:", err.message);
     res.status(500).json({ error: "Erreur serveur." });
   }
 });
@@ -736,6 +1044,7 @@ router.patch("/avatar", auth, requirePermission("user:edit", "user"), (req, res)
          RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
         [avatarUrl, req.user.id],
       );
+      invalidateUserCache(req.user.id);
       res.json(rows[0]);
     } catch (err) {
       console.error("Avatar save error:", err?.message || err);

@@ -1,19 +1,20 @@
 const express = require("express");
 const cors = require("cors");
 const compression = require("compression");
+const helmet = require("helmet");
 const path = require("path");
-const fs = require("fs");
 const http = require("http");
 const { Server } = require("socket.io");
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
 const { warnOrExitOnLeakedSecrets } = require("./services/leakedSecrets");
-const rateLimit = require("express-rate-limit");
-const jwt = require("jsonwebtoken");
+const { limiter } = require("./services/rateLimit");
 const { verifyAccessToken } = require("./services/tokenAuth");
 const { can } = require("../shared/permissions");
 const webpush = require("web-push");
+const clientIp = require("./middleware/clientIp");
 
 const { startMessagePurgeJob } = require("./services/messagePurgeJob");
+const { startSessionCleanupJob } = require("./services/sessionCleanupJob");
 const { warnIfSeedAccountsPresent } = require("./services/securityChecks");
 
 // Refuse to boot in production while a credential exposed in git history is
@@ -21,53 +22,12 @@ const { warnIfSeedAccountsPresent } = require("./services/securityChecks");
 // but they must be rotated too before they can be used to deploy (#127).
 warnOrExitOnLeakedSecrets();
 
-// Validate critical env vars at startup. In production the VAPID keys must
-// come from the environment: Render's disk is ephemeral, so keys generated at
-// runtime rotate on every redeploy, invalidate all push subscriptions and
-// break the push-based password reset (audit I1).
-const REQUIRED_ENV = ["DATABASE_URL", "JWT_SECRET", "CLIENT_URL"];
-if (process.env.NODE_ENV === "production") {
-  REQUIRED_ENV.push("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY");
-}
-const missingEnv = REQUIRED_ENV.filter((v) => !process.env[v]);
-if (missingEnv.length > 0) {
-  console.error(`Missing required env vars: ${missingEnv.join(", ")}`);
+// Validate the configuration before anything connects or listens.
+const configErrors = require("./services/config").validateConfig();
+if (configErrors.length > 0) {
+  console.error(`Invalid configuration:\n- ${configErrors.join("\n- ")}`);
   process.exit(1);
 }
-
-// VAPID keys — development only: auto-generated if missing, persisted to disk
-const VAPID_KEYS_FILE = process.env.VAPID_KEYS_FILE || path.join(__dirname, ".vapid-keys.json");
-const VAPID_KEYS_FILE_FALLBACK = path.join(__dirname, "..", ".vapid-keys.json");
-
-function loadOrGenerateVapidKeys() {
-  if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
-    console.info("VAPID keys loaded from environment variables.");
-    return;
-  }
-  const candidates = [VAPID_KEYS_FILE, VAPID_KEYS_FILE_FALLBACK];
-  for (const file of candidates) {
-    try {
-      const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (saved.publicKey && saved.privateKey) {
-        process.env.VAPID_PUBLIC_KEY = saved.publicKey;
-        process.env.VAPID_PRIVATE_KEY = saved.privateKey;
-        console.info("VAPID keys loaded from", file);
-        return;
-      }
-    } catch {}
-  }
-  const vapidKeys = webpush.generateVAPIDKeys();
-  process.env.VAPID_PUBLIC_KEY = vapidKeys.publicKey;
-  process.env.VAPID_PRIVATE_KEY = vapidKeys.privateKey;
-  try {
-    fs.writeFileSync(VAPID_KEYS_FILE, JSON.stringify(vapidKeys, null, 2));
-    console.info(`VAPID keys generated and persisted to ${VAPID_KEYS_FILE}.`);
-  } catch (err) {
-    console.warn("VAPID keys generated for this runtime but could not persist:", err.message);
-  }
-}
-
-loadOrGenerateVapidKeys();
 
 webpush.setVapidDetails(
   "mailto:hei@stdhub.app",
@@ -77,6 +37,7 @@ webpush.setVapidDetails(
 
 const app = express();
 app.set("trust proxy", 1);
+app.use(clientIp);
 
 const server = http.createServer(app);
 
@@ -94,22 +55,27 @@ app.use((req, res, next) => {
 });
 
 // Rate limiting — disabled during tests
-const loginLimiter = rateLimit({
+const loginLimiter = limiter({
+  name: "auth-ip",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 20,
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
-  standardHeaders: true,
-  legacyHeaders: false,
 });
+
+// Allowed browser origins come from the environment only: CLIENT_URL plus the
+// optional comma-separated CORS_ORIGINS. Localhost is never allowed in production.
+const corsOrigins = [
+  process.env.CLIENT_URL,
+  ...(process.env.CORS_ORIGINS || "").split(","),
+  ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173", "http://localhost:3000"]),
+]
+  .map((o) => o?.trim())
+  .filter(Boolean);
 
 // Socket.io setup — optimized for 1000+ concurrent connections
 const io = new Server(server, {
   cors: {
-    origin: [
-      process.env.CLIENT_URL,
-      "http://localhost:5173",
-      "https://hei-stdhub.vercel.app",
-    ].filter(Boolean),
+    origin: corsOrigins,
     methods: ["GET", "POST"],
   },
   pingTimeout: parseInt(process.env.SOCKET_PING_TIMEOUT || "20000", 10),
@@ -139,26 +105,26 @@ io.use(async (socket, next) => {
 });
 
 // Middleware stack
+app.use(
+  helmet({
+    // The SPA on another origin displays images served from /uploads.
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
 app.use(compression());
-
-const corsOrigins = [
-  process.env.CLIENT_URL,
-  "http://localhost:5173",
-  "http://localhost:3000",
-  "https://hei-stdhub.vercel.app",
-].filter(Boolean);
 
 app.use(
   cors({
     origin: corsOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
     credentials: true,
     maxAge: 600,
   }),
 );
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true, limit: "10mb" }));
+// Uploads go through multer, so JSON and form bodies stay small (#140).
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: true, limit: "100kb" }));
 app.use(
   "/uploads",
   express.static(path.join(__dirname, "uploads"), {
@@ -205,6 +171,9 @@ app.use((err, req, res, next) => {
   if (err.type === "entity.parse.failed" || (err instanceof SyntaxError && err.status === 400 && "body" in err)) {
     return res.status(400).json({ error: "JSON malformé." });
   }
+  if (err.type === "entity.too.large") {
+    return res.status(413).json({ error: "Requête trop volumineuse." });
+  }
   if (err.code === "LIMIT_FILE_SIZE") {
     return res.status(400).json({ error: "Fichier trop volumineux." });
   }
@@ -250,6 +219,14 @@ io.on("connection", (socket) => {
     next();
   });
 
+  socket.join(`session:${socket.user.sid}`);
+  socket.join(`user:${socket.user.id}`);
+
+  const authTimer = setTimeout(() => {
+    socket.emit("auth:expired");
+    socket.disconnect(true);
+  }, Math.max(socket.user.exp * 1000 - Date.now(), 0));
+
   socket.on("user:join", (clientUserId) => {
     if (onlineUsers.size >= MAX_ONLINE_USERS) {
       socket.emit("error", { message: "Serveur saturé." });
@@ -268,24 +245,14 @@ io.on("connection", (socket) => {
       );
     }
 
-    // Leave previous room for this userId (handles reconnection)
-    const prevSocketId = onlineUsers.get(userId);
-    if (prevSocketId) {
-      const prevSocket = io.sockets.sockets.get(prevSocketId);
-      if (prevSocket) {
-        prevSocket.leave(`user:${userId}`);
-      }
-    }
-
     onlineUsers.set(userId, socket.id);
     socket.userId = userId;
     socket.join(`user:${userId}`);
     socket.join("global-chat");
+    if (can(socket.user, "user:list", "user")) socket.join("user-admins");
 
-    // Broadcast to others only (not to self), hide developer
-    if (socket.user?.role !== "developer") {
-      socket.broadcast.emit("user:online", userId);
-    }
+    // Broadcast to others only (not to self). Developers are visible members (#131).
+    socket.broadcast.emit("user:online", userId);
   });
 
   socket.on("dev:join", () => {
@@ -372,11 +339,10 @@ io.on("connection", (socket) => {
   });
 
   socket.on("disconnect", () => {
+    clearTimeout(authTimer);
     if (socket.userId) {
       onlineUsers.delete(socket.userId);
-      if (socket.user?.role !== "developer") {
-        socket.broadcast.emit("user:offline", socket.userId);
-      }
+      socket.broadcast.emit("user:offline", socket.userId);
     }
   });
 });
@@ -487,6 +453,7 @@ const { pool } = require("./db");
 })();
 
 startMessagePurgeJob(io);
+startSessionCleanupJob();
 
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {

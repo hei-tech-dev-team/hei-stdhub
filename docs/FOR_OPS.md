@@ -4,17 +4,26 @@
 
 ```
 Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
+      │                                │
+      │ /api/auth/* via Vercel proxy    │
+      └────────────────────────────────┘
                                         │
-                                   PostgreSQL (Supabase, migrating to Neon — #144)
+                                   PostgreSQL (Neon, Frankfurt — #144)
                                         │
                                    Cloudinary (file storage)
 ```
 
 - **Frontend**: Vercel, SPA rewrite all routes to `/index.html`
+- **Auth proxy**: Vercel function `frontend/api/auth/[...path].js`, same-origin `/api/auth/*` → Render
 - **Backend**: Render (free tier sleeps after inactivity, keep-alive ping via start.sh)
-- **Database**: Supabase PostgreSQL (Neon migration tracked in #144)
+- **Database**: Neon PostgreSQL (`aws-eu-central-1`). The app uses the pooled URL (`-pooler` host); schema work uses the direct URL
 - **File Storage**: Cloudinary (avatars, chat files)
 - **Push Notifications**: Web Push API (VAPID keys from the host environment in production — see `SECRET_ROTATION.md`)
+
+The refresh cookie is host-only and scoped to `/api/auth`, so it is only sent to
+the Vercel proxy. Business API calls and Socket.IO go directly to Render with
+`Authorization: Bearer <access token>`. See `DOC_SESSIONS_GUIDE.md` for the full
+session model.
 
 ---
 
@@ -32,12 +41,22 @@ Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
 |----------|----------|---------|-------------|
 | `PORT` | No | `3001` | Server port |
 | `DATABASE_URL` | **Yes** | — | PostgreSQL connection string |
-| `JWT_SECRET` | **Yes** | — | JWT signing secret (strong random string) |
-| `CLIENT_URL` | **Yes** | — | Frontend URL for CORS |
+| `JWT_SECRET` | **Yes** | — | JWT signing secret, at least 32 bytes in production (the server exits otherwise) |
+| `JWT_ISSUER` | No | `hei-stdhub-api` | Expected `iss` claim |
+| `JWT_AUDIENCE` | No | `hei-stdhub-web` | Expected `aud` claim |
+| `ACCESS_TOKEN_TTL_SECONDS` | No | `900` | Access token lifetime (15 minutes) |
+| `REFRESH_TOKEN_TTL_DAYS` | No | `30` | Absolute refresh-session lifetime |
+| `REFRESH_REUSE_GRACE_SECONDS` | No | `15` | Multi-tab rotation grace window |
+| `AUTH_CACHE_TTL_MS` | No | `15000` | Per-session user cache; `0` in tests |
+| `MAX_SESSIONS_PER_USER` | No | `20` | Active sessions per user; `1000` in tests |
+| `SESSION_RETENTION_DAYS` | No | `30` | Retention after expiry/revocation |
+| `AUTH_PROXY_SECRET` | With proxy | — | Shared secret so Render trusts `X-Forwarded-For` from the Vercel proxy |
+| `CLIENT_URL` | **Yes** | — | Frontend URL, main allowed CORS origin (localhost is allowed only outside production) |
+| `CORS_ORIGINS` | No | — | Extra allowed origins, comma-separated |
 | `NODE_ENV` | No | — | Set to `production` for prod |
 | `BACKEND_URL` | No | — | Self-ping URL for Render keep-alive |
-| `VAPID_PUBLIC_KEY` | Production | auto-generated (dev only) | Required when `NODE_ENV=production` — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
-| `VAPID_PRIVATE_KEY` | Production | auto-generated (dev only) | Required when `NODE_ENV=production` |
+| `VAPID_PUBLIC_KEY` | **Yes** | — | Required in every environment (nothing is generated at runtime) — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
+| `VAPID_PRIVATE_KEY` | **Yes** | — | Required in every environment |
 | `CLOUDINARY_CLOUD_NAME` | No | — | Cloudinary cloud name |
 | `CLOUDINARY_API_KEY` | No | — | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | No | — | Cloudinary API secret |
@@ -60,7 +79,17 @@ For a local override, use `frontend/.env.local` (ignored by git).
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `VITE_API_URL` | No | `http://localhost:3001` | Backend API URL |
+| `VITE_API_URL` | No | `http://localhost:3001` | Backend API and Socket.IO URL |
+| `VITE_AUTH_API_URL` | No | same-origin `/api/auth` in production | Optional auth base URL; development defaults to the local API |
+
+### Vercel (auth proxy)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `API_URL` | **Yes** | Render backend URL, without `/api` |
+| `AUTH_PROXY_SECRET` | Recommended | Must match the Render value; lets the backend trust the forwarded client IP |
+| `VITE_API_URL` | **Yes** | Render URL used by the frontend for API and Socket.IO |
+| `VITE_AUTH_API_URL` | No | Leave empty to use the same-origin proxy |
 
 ---
 
@@ -74,33 +103,36 @@ For a local override, use `frontend/.env.local` (ignored by git).
 > the migrations in `database/`, and the first admin account is created by hand with
 > a strong, unique password.
 
-### 1. Database
+### 1. Database (Neon)
+
+Neon gives two connection strings for the same database (Console → Connect, or
+`neon connection-string --project-id <id> [--pooled true]`):
+
+- **Pooled** (`-pooler` in the host): the app's `DATABASE_URL` on Render.
+- **Direct** (no `-pooler`): schema changes, `pg_dump` / `pg_restore`.
+
+Keep `sslmode=require&channel_binding=require` in both. The backend turns
+`sslmode` into TLS **with certificate verification** and enables SCRAM channel
+binding (`backend/db/index.js`).
 
 ```bash
-# Create a PostgreSQL database (local or Supabase)
-# Fresh, EMPTY database only — schema.sql drops every table first:
-psql "$DATABASE_URL" -f backend/db/schema.sql
+# Fresh, EMPTY database only — schema.sql drops every table first.
+# It describes the full current schema; the runtime (ensureIndexes) adds the rest
+# idempotently at startup.
+psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
 # Local/CI only (never production) — test accounts with password "password":
 # psql "$DATABASE_URL" -f backend/db/seed.dev.sql
 
-# Apply migrations in order:
-psql "$DATABASE_URL" -f database/migration_invitations.sql
-psql "$DATABASE_URL" -f database/migration_first_login.sql
-psql "$DATABASE_URL" -f database/migration_student_email_suffix.sql
-psql "$DATABASE_URL" -f database/migration_multi_use_invitations.sql
-psql "$DATABASE_URL" -f database/migration_alumni_support.sql
-psql "$DATABASE_URL" -f database/migration_chat_seen_pseudo_unique.sql
-psql "$DATABASE_URL" -f database/migration_scale_500.sql
-psql "$DATABASE_URL" -f database/migration_token_version.sql
-psql "$DATABASE_URL" -f database/migration_chat_emoji_transfer_answer.sql
-psql "$DATABASE_URL" -f database/migration_groupe_column.sql
-psql "$DATABASE_URL" -f database/migration_admin_audit_log.sql
-psql "$DATABASE_URL" -f database/migration_developer_role.sql
-psql "$DATABASE_URL" -f database/migration_refactor_td_exams.sql
-psql "$DATABASE_URL" -f database/migration_remove_alumni.sql
-psql "$DATABASE_URL" -f database/migration_remove_levels.sql
-psql "$DATABASE_URL" -f database/migration_remove_groupe.sql
+# First admin account (password read from stdin, never in shell history):
+cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" npm run create-admin
 ```
+
+The files in `database/migration_*.sql` only upgrade a database created before
+the schema they describe; a fresh Neon database does not need them.
+
+Neon Free scales the compute to zero when idle: the keep-alive ping hits
+`/api/health`, which never touches the database, so it does not keep the
+compute awake.
 
 ### 2. Backend
 
@@ -130,8 +162,15 @@ npm run build         # Production build → dist/
 cd frontend
 npm run build
 # Deploy dist/ to Vercel (auto-deploys from git)
-# vercel.json handles SPA rewrites
+# frontend/vercel.mjs handles SPA rewrites and security headers (CSP built from VITE_API_URL,
+# so VITE_API_URL must be set in Vercel or the build fails)
 ```
+
+Set **Root Directory** to `frontend` in the Vercel project settings. This is
+required for the `api/auth/[...path].js` serverless function to be discovered.
+Set `API_URL`, `AUTH_PROXY_SECRET` and `VITE_API_URL` in the Vercel dashboard.
+The `/api/auth/*` function proxies to Render and keeps the refresh cookie
+first-party; API and Socket.IO calls still go directly to Render.
 
 ### 5. Render Deployment (Backend)
 
@@ -178,7 +217,7 @@ curl https://your-backend.com/api/health
 cd backend && npm start 2>&1
 
 # PostgreSQL logs
-# Check your Supabase dashboard or local PostgreSQL logs
+# Neon Console → Monitoring, or `neon inspect db <check>` (local: PostgreSQL logs)
 ```
 
 ### Keep-Alive
@@ -259,13 +298,16 @@ still has its old value — rotate it, do not bypass the guard.
 ## Security Checklist
 
 - [ ] `JWT_SECRET` is a strong random value of at least 32 bytes, stored in Render
-- [ ] `DATABASE_URL` uses SSL (required by Supabase/Neon)
+- [ ] `DATABASE_URL` is the Neon **pooled** URL with `sslmode=require` (TLS verified by the backend)
 - [ ] CORS `origin` is restricted in production
 - [ ] Rate limiting enabled on auth routes
 - [ ] Passwords are bcrypt hashed (salt rounds: 10)
 - [ ] SQL uses parameterized queries (`$1`, `$2`)
 - [ ] XSS: chat messages sanitized client-side with DOMPurify
-- [ ] JWT expires in 7 days
+- [ ] Access token expires in 15 minutes and is kept in memory
+- [ ] Refresh cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`
+- [ ] `migration_sessions.sql` applied before deploying the session code
+- [ ] `AUTH_PROXY_SECRET` matches between Vercel and Render
 - [ ] Password reset tokens: SHA-256, 1-hour expiry, single-use
 - [ ] No secrets in client-side code
 - [ ] `.env` files are ignored and none are tracked by git
@@ -279,7 +321,14 @@ still has its old value — rotate it, do not bypass the guard.
 
 ### "Token manquant" errors
 → Check `Authorization: Bearer <token>` header is being sent
-→ Verify token exists in `localStorage` key `hei_token`
+→ Access tokens live in memory only; reload the page or log in again
+→ Refresh failures return 401 and clear the local session
+
+### The page reloads and the user is logged out
+→ Check that `hei_csrf` exists in `localStorage`
+→ Check that the `hei_refresh` cookie is present on `/api/auth`
+→ In production, `Secure` requires HTTPS and the cookie must come from the Vercel proxy
+→ Check `AUTH_PROXY_SECRET` and `API_URL` on Vercel
 
 ### "Code d'invitation invalide ou expiré"
 → Invitation codes expire after 7 days
@@ -293,12 +342,18 @@ still has its old value — rotate it, do not bypass the guard.
 ### Socket.IO not connecting
 → Verify `VITE_API_URL` is correct
 → Check CORS config on server
-→ JWT token must be valid (socket authenticates via `handshake.auth.token`)
-→ If token expires, call `refreshSocket()` (handled automatically in AuthContext)
+→ Access token must be valid (socket authenticates via `handshake.auth.token`)
+→ Expired access tokens trigger `auth:expired`; the client refreshes and reconnects
 
 ### Socket.IO connection refused (401)
-→ Token is missing or expired in localStorage (`hei_token`)
-→ Re-login to obtain a fresh token
+→ The in-memory access token is missing or expired
+→ Refresh or log in again; tokens are no longer stored in `localStorage`
+→ A revoked session disconnects the socket and redirects to `/login`
+
+### Random logouts while using multiple tabs
+→ Check `REFRESH_REUSE_GRACE_SECONDS` (default 15)
+→ A refresh token reused outside the grace window revokes the session by design
+→ Inspect `sessions.revoked_reason='reuse'`
 
 ### Push notifications not working
 → Service worker must be registered

@@ -4,61 +4,27 @@ const url = require("url");
 
 const POOL_MAX = parseInt(process.env.POOL_MAX || "10", 10);
 
+// DATABASE_URL is validated at startup (services/config.js): no hardcoded
+// user, database or host fallback.
 const makePool = () => {
-  const envHost = process.env.PGHOST || process.env.DB_HOST;
-  if (envHost) {
-    return new Pool({
-      host: envHost,
-      port: Number(process.env.PGPORT || process.env.DB_PORT || 5432),
-      user: process.env.PGUSER || process.env.DB_USER || "n8mare",
-      password: process.env.PGPASSWORD || process.env.DB_PASSWORD || "",
-      database: process.env.PGDATABASE || process.env.DB_NAME || "hei_stdhub",
-      max: POOL_MAX,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 10000,
-    });
-  }
-
   const conn = process.env.DATABASE_URL || "";
-  if (conn.startsWith("postgresql://") || conn.startsWith("postgres://")) {
-    try {
-      const parsed = new url.URL(conn);
-      const params = {
-        host: parsed.hostname ? decodeURIComponent(parsed.hostname) : "/var/run/postgresql",
-        port: Number(parsed.port || 5432),
-        user: decodeURIComponent(parsed.username || "n8mare"),
-        password: decodeURIComponent(parsed.password || ""),
-        database: parsed.pathname ? parsed.pathname.replace(/^\//, "") : "hei_stdhub",
-        max: POOL_MAX,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 10000,
-      };
-      const hostParam = parsed.searchParams.get("host");
-      if (hostParam) params.host = hostParam;
-      const sslmode = parsed.searchParams.get("sslmode");
-      if (sslmode || params.host.includes("supabase") || params.host.includes("pooler")) {
-        params.ssl = { rejectUnauthorized: false };
-      }
-      return new Pool(params);
-    } catch {
-      return new Pool({
-        connectionString: conn,
-        ssl: conn.includes("supabase") || conn.includes("pooler") ? { rejectUnauthorized: false } : false,
-        max: POOL_MAX,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 10000,
-      });
-    }
-  }
-
-  return new Pool({
-    host: "/var/run/postgresql",
-    user: "n8mare",
-    database: "hei_stdhub",
+  const parsed = new url.URL(conn);
+  const params = {
+    host: decodeURIComponent(parsed.searchParams.get("host") || parsed.hostname),
+    port: Number(parsed.port || 5432),
+    user: decodeURIComponent(parsed.username),
+    password: decodeURIComponent(parsed.password),
+    database: parsed.pathname.replace(/^\//, ""),
     max: POOL_MAX,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
-  });
+  };
+  // Neon: TLS with certificate verification (H-10, #144), SCRAM channel
+  // binding when the URL asks for it. Local databases use no sslmode.
+  const sslmode = parsed.searchParams.get("sslmode");
+  if (sslmode && sslmode !== "disable") params.ssl = { rejectUnauthorized: true };
+  if (parsed.searchParams.get("channel_binding") === "require") params.enableChannelBinding = true;
+  return new Pool(params);
 };
 
 const pool = makePool();
@@ -76,6 +42,16 @@ const ensureIndexes = async () => {
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;`);
     await pool.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
     await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS first_login BOOLEAN NOT NULL DEFAULT true;`);
+    // Admin-created accounts must replace their one-time password (database/migration_must_change_password.sql).
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT false;`);
+    // Shared rate-limit counters (services/rateLimit.js, database/migration_rate_limits.sql).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        key      VARCHAR(255) PRIMARY KEY,
+        hits     INTEGER      NOT NULL,
+        reset_at TIMESTAMPTZ  NOT NULL
+      );
+    `);
     // Audit trail for privileged admin/developer actions (see
     // database/migration_admin_audit_log.sql) — idempotent, so a deploy can
     // never ship without it.
@@ -95,14 +71,35 @@ const ensureIndexes = async () => {
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_admin_audit_log_target ON admin_audit_log (target_id);`);
 
     await pool.query(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        id                          UUID         PRIMARY KEY,
+        user_id                     INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        refresh_token_hash          CHAR(64)     NOT NULL UNIQUE,
+        previous_refresh_token_hash CHAR(64)     NULL,
+        previous_valid_until        TIMESTAMPTZ  NULL,
+        csrf_token_hash             CHAR(64)     NOT NULL,
+        token_version               INTEGER      NOT NULL,
+        user_agent                  VARCHAR(512) NULL,
+        ip                          VARCHAR(64)  NULL,
+        created_at                  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+        last_used_at                TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+        expires_at                  TIMESTAMPTZ  NOT NULL,
+        revoked_at                  TIMESTAMPTZ  NULL,
+        revoked_reason              VARCHAR(32)  NULL
+      );
+    `);
+
+    await pool.query(`
       CREATE TABLE IF NOT EXISTS custom_ues (
         id         SERIAL       PRIMARY KEY,
         ue         VARCHAR(30)  NOT NULL UNIQUE,
-        level      VARCHAR(2)   NOT NULL DEFAULT 'L1',
         created_by INTEGER      NULL REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMP    NOT NULL DEFAULT NOW()
       );
     `);
+    // Everyone is part of the tribe: course units carry no year (#177,
+    // database/migration_remove_ue_level.sql).
+    await pool.query(`ALTER TABLE custom_ues DROP COLUMN IF EXISTS level`);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS support_tickets (
@@ -157,6 +154,10 @@ const ensureIndexes = async () => {
       CREATE INDEX IF NOT EXISTS idx_messages_global_id ON messages(id DESC) WHERE is_global = TRUE;
       CREATE INDEX IF NOT EXISTS idx_messages_private_pair ON messages(sender_id, receiver_id, id DESC) WHERE is_global = FALSE;
       CREATE INDEX IF NOT EXISTS idx_push_notifications_user_unread ON push_notifications(user_id, is_read) WHERE is_read = FALSE;
+      CREATE INDEX IF NOT EXISTS idx_sessions_user_active ON sessions(user_id) WHERE revoked_at IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+      CREATE INDEX IF NOT EXISTS idx_sessions_revoked ON sessions(revoked_at);
+      CREATE INDEX IF NOT EXISTS idx_sessions_previous_hash ON sessions(previous_refresh_token_hash);
       ALTER TABLE supports DROP CONSTRAINT IF EXISTS chk_support_ue;
     `);
   } catch (err) {
@@ -164,6 +165,8 @@ const ensureIndexes = async () => {
   }
 
   try {
+    // Processed suggestions are archived, never deleted (database/migration_suggestions_archive.sql).
+    await pool.query(`ALTER TABLE suggestions ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP NULL`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_suggestions_statut ON suggestions(statut)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_suggestions_student ON suggestions(student_id)`);
   } catch (err) {
