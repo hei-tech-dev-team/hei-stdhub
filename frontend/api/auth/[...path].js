@@ -12,6 +12,11 @@ const FORWARDED_HEADERS = [
 
 export const config = { maxDuration: 30 };
 
+// Outside Next.js, Vercel does not fill req.query.path for [...path].js:
+// the path is read from the URL itself.
+export const authPath = (url) =>
+  new URL(url || "/", "http://proxy").pathname.replace(/^\/api\/auth\/?/, "").replace(/\/+$/, "");
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
 
@@ -19,10 +24,7 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "API_URL manquante." });
   }
 
-  const segments = req.query.path;
-  const path = Array.isArray(segments)
-    ? segments.join("/")
-    : String(segments || "");
+  const path = authPath(req.url);
 
   if (!path || path === "avatar" || path.startsWith("avatar/")) {
     return res.status(404).json({ error: "Route introuvable." });
