@@ -162,8 +162,9 @@ npm run build         # Production build → dist/
 cd frontend
 npm run build
 # Deploy dist/ to Vercel (auto-deploys from git)
-# frontend/vercel.mjs handles SPA rewrites and security headers (CSP built from VITE_API_URL,
-# so VITE_API_URL must be set in Vercel or the build fails)
+# frontend/vercel.json handles SPA rewrites (except /api/*) and security headers.
+# Its CSP lists the API origin (https://stdhub.onrender.com): change it together
+# with VITE_API_URL / API_URL if the API moves.
 ```
 
 Set **Root Directory** to `frontend` in the Vercel project settings. This is
