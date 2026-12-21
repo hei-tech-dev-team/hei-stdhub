@@ -59,5 +59,7 @@ export const config = {
       headers: [{ key: "Content-Type", value: "application/xml" }],
     },
   ],
-  rewrites: [{ source: "/(.*)", destination: "/index.html" }],
+  // SPA fallback, except /api/*: the auth proxy function (api/auth/[...path].js)
+  // must not be served index.html.
+  rewrites: [{ source: "/((?!api/).*)", destination: "/index.html" }],
 };

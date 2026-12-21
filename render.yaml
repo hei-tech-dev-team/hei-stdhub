@@ -18,7 +18,7 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: CLIENT_URL
-        value: https://stdhub.vercel.app
+        value: https://hei-stdhub.vercel.app
       - key: PUBLIC_API_URL
         value: https://stdhub.onrender.com
       - key: JWT_SECRET

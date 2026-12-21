@@ -33,4 +33,12 @@ describe("Vercel security headers (#141)", () => {
       "Permissions-Policy",
     ]);
   });
+
+  it("keeps /api/* out of the SPA fallback so the auth proxy runs", () => {
+    const [rewrite] = config.rewrites;
+    const matches = (path) => new RegExp(`^${rewrite.source}$`).test(path);
+    expect(matches("/chat")).to.equal(true);
+    expect(matches("/")).to.equal(true);
+    expect(matches("/api/auth/refresh")).to.equal(false);
+  });
 });

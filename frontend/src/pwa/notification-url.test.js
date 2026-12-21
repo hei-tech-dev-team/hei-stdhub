@@ -2,19 +2,19 @@
 import { expect } from "chai";
 import { resolveSameOriginNotificationUrl } from "./notification-url.js";
 
-const ORIGIN = "https://stdhub.vercel.app";
+const ORIGIN = "https://hei-stdhub.vercel.app";
 
 describe("resolveSameOriginNotificationUrl", () => {
   it("keeps relative paths on the app origin", () => {
     expect(resolveSameOriginNotificationUrl("/chat", ORIGIN)).to.equal(
-      "https://stdhub.vercel.app/chat",
+      "https://hei-stdhub.vercel.app/chat",
     );
   });
 
   it("keeps absolute same-origin URLs", () => {
     expect(
-      resolveSameOriginNotificationUrl("https://stdhub.vercel.app/archives?ue=WEB1", ORIGIN),
-    ).to.equal("https://stdhub.vercel.app/archives?ue=WEB1");
+      resolveSameOriginNotificationUrl("https://hei-stdhub.vercel.app/archives?ue=WEB1", ORIGIN),
+    ).to.equal("https://hei-stdhub.vercel.app/archives?ue=WEB1");
   });
 
   it("falls back to root for cross-origin URLs", () => {
@@ -35,7 +35,7 @@ describe("resolveSameOriginNotificationUrl", () => {
 
   it("uses the app root for an empty payload URL", () => {
     expect(resolveSameOriginNotificationUrl("", ORIGIN)).to.equal(
-      "https://stdhub.vercel.app/",
+      "https://hei-stdhub.vercel.app/",
     );
   });
 
