@@ -205,7 +205,7 @@ This option is the current configuration.
    `frontend/api/auth/[...path].js` is deployed as a serverless function.
 2. Vercel variables:
    - `API_URL`: public URL of Render, for example
-     `https://stdhub.onrender.com`.
+     `https://stdhub-zcfb.onrender.com`.
    - `AUTH_PROXY_SECRET`: long random value, identical to the one on Render.
    - `VITE_API_URL`: public URL of Render for direct calls and Socket.IO.
 3. Render variables:

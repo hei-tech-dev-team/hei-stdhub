@@ -1,4 +1,4 @@
-# Render Blueprint for the API (https://stdhub.onrender.com).
+# Render Blueprint for the API (https://stdhub-zcfb.onrender.com).
 # Secrets are `sync: false`: Render asks for them when the Blueprint is created
 # and never reads them from this file.
 services:
@@ -20,7 +20,7 @@ services:
       - key: CLIENT_URL
         value: https://hei-stdhub.vercel.app
       - key: PUBLIC_API_URL
-        value: https://stdhub.onrender.com
+        value: https://stdhub-zcfb.onrender.com
       - key: JWT_SECRET
         generateValue: true
       - key: DATA_KEY # openssl rand -base64 32; keep a copy, data is unreadable without it
