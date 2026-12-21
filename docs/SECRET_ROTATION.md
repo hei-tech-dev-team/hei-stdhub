@@ -32,10 +32,9 @@ paused, the order changes but the work does not disappear:
    SMTP, Resend, Google and the VAPID key pair are independent of Render and
    Vercel. Revoke/regenerate them at the providers even though the old app is
    offline.
-2. **A paused database is not a revoked database.** Keep it paused only while
-   forensics (#129) needs it; export what is needed, then **delete the Supabase
-   project**. Never unpause it and never reuse its password. The replacement
-   database (#144) must have a new owner and a new password.
+2. **The old database is deleted.** The replacement is a new Neon project
+   (#144) with a new owner role and password; nothing was carried over from the
+   old `DATABASE_URL`.
 3. **Do not reuse anything from the old `.env`.** Generate a fresh JWT/VAPID
    pair and a fresh database password for the new deployment. The guard in
    `backend/services/leakedSecrets.js` blocks a boot that reintroduces one of
@@ -106,25 +105,12 @@ Checklist:
 
 ## 3. Rotate the database password
 
-Choose one path:
-
-### A. Short term — reset the Supabase password
-
-1. Supabase Dashboard → Project Settings → Database → **Reset database
-   password**. This immediately drops existing connections.
-2. Update `DATABASE_URL` in **Render → Environment** with the new password
-   (use the pooled connection string for the app).
+1. Neon Console → Branches → `main` → Roles → `neondb_owner` → **Reset
+   password** (or `neon roles reset-password`). Existing connections drop.
+2. Update `DATABASE_URL` (pooled URL) in **Render → Environment** and, if CI
+   runs schema changes, `DATABASE_URL_DIRECT` in the GitHub `Production`
+   environment.
 3. Redeploy and verify login + a write operation.
-4. If CI runs migrations, update `DATABASE_URL_DIRECT` in the GitHub
-   `Production` environment as well.
-
-### B. Target — new database (#144)
-
-1. Create the Neon project/database with a new owner role and password.
-2. Migrate the data (after forensics, #129), keeping the old database read-only.
-3. Point `DATABASE_URL` / `DATABASE_URL_DIRECT` at Neon.
-4. Verify, then **delete the Supabase project**. Deleting the old project is
-   the strongest revocation: the old password can no longer be used.
 
 Checklist:
 
@@ -220,8 +206,7 @@ Run through this list after the deployment:
 
 - [ ] Render/Vercel projects are deleted and no old environment variables are
       recoverable from them
-- [ ] Supabase was exported for forensics and then **deleted** (a paused project
-      still keeps the old password valid if it is ever restored)
+- [ ] The app uses the new Neon database only (no old `DATABASE_URL` anywhere)
 - [ ] The new deployment uses only new values; nothing was copied from an old
       `.env`, backup or dashboard
 - [ ] `curl -fsS https://<backend>/api/health` returns `ok`
@@ -242,7 +227,7 @@ Run through this list after the deployment:
 
 - **#130** — purge `backend/.env` and `frontend/.env` from all history and
   force-push; every contributor must re-clone.
-- **#144** — Neon migration; delete the old Supabase project.
+- **#144** — Neon: branch-per-PR databases in CI and a compute usage alert.
 - **#189** — typed config validation, VAPID from env only, no hardcoded DB
   fallbacks.
 - **#202** — remove the legacy SMTP/Resend flow.

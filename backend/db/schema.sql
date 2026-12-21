@@ -3,6 +3,8 @@ DROP TABLE IF EXISTS messages    CASCADE;
 DROP TABLE IF EXISTS message_reactions CASCADE;
 DROP TABLE IF EXISTS submissions CASCADE;
 DROP TABLE IF EXISTS supports    CASCADE;
+DROP TABLE IF EXISTS post_reactions   CASCADE;
+DROP TABLE IF EXISTS post_attachments CASCADE;
 DROP TABLE IF EXISTS posts       CASCADE;
 DROP TABLE IF EXISTS password_reset_tokens CASCADE;
 DROP TABLE IF EXISTS invitations CASCADE;
@@ -11,9 +13,13 @@ DROP TABLE IF EXISTS users       CASCADE;
 
 DROP TYPE IF EXISTS user_role   CASCADE;
 DROP TYPE IF EXISTS post_type   CASCADE;
+DROP TYPE IF EXISTS attachment_kind CASCADE;
+DROP TYPE IF EXISTS reaction_kind   CASCADE;
 
 CREATE TYPE user_role   AS ENUM ('student', 'teacher', 'admin', 'bde', 'developer');
-CREATE TYPE post_type   AS ENUM ('cours', 'td', 'examen');
+CREATE TYPE post_type   AS ENUM ('post', 'announcement');
+CREATE TYPE attachment_kind AS ENUM ('image', 'file');
+CREATE TYPE reaction_kind   AS ENUM ('like', 'haha', 'dislike', 'sad');
 
 CREATE TABLE users (
   id         SERIAL       PRIMARY KEY,
@@ -74,29 +80,39 @@ CREATE TABLE password_reset_tokens (
   created_at TIMESTAMP    NOT NULL DEFAULT NOW()
 );
 
+-- Feed posts (database/migration_posts.sql). Course material lives in supports.
 CREATE TABLE posts (
-  id          SERIAL       PRIMARY KEY,
-  title       VARCHAR(255) NOT NULL,
-  description TEXT         NULL,
-  ue          VARCHAR(30)  NOT NULL,
-  type        post_type    NOT NULL,
-  file_name   VARCHAR(255) NULL,
-  file_path   VARCHAR(500) NULL,
-  link        VARCHAR(500) NULL,
-  author_id   INTEGER      NULL REFERENCES users(id) ON DELETE SET NULL,
-  created_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
-  updated_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
-  CONSTRAINT chk_post_source CHECK (
-    file_path IS NOT NULL OR link IS NOT NULL
-  ),
-  CONSTRAINT chk_post_ue CHECK (ue IN (
-    'WEB1','WEB2','WEB3',
-    'PROG1','PROG2-POO','PROG2-API','PROG3','PROG4','PROG5',
-    'SYS1','SYS2','SYS3',
-    'DONNEES1','DONNEES2',
-    'THEORIE1-P1','THEORIE1-P2',
-    'MGT2','IA1','MOB1','SECU1','SECU2'
-  ))
+  id          SERIAL      PRIMARY KEY,
+  author_id   INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+  type        post_type   NOT NULL,
+  title       VARCHAR(150),
+  content     TEXT        NOT NULL,
+  is_pinned   BOOLEAN     NOT NULL DEFAULT FALSE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  TIMESTAMPTZ,
+  deleted_at  TIMESTAMPTZ,
+  CONSTRAINT posts_announcement_requires_title
+    CHECK (type = 'post' OR title IS NOT NULL)
+);
+
+CREATE TABLE post_attachments (
+  id            SERIAL PRIMARY KEY,
+  post_id       INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  kind          attachment_kind NOT NULL,
+  url           TEXT NOT NULL,
+  file_name     TEXT,
+  mime_type     VARCHAR(150),
+  storage_key   TEXT NOT NULL,
+  resource_type VARCHAR(20),
+  size_bytes    INTEGER
+);
+
+CREATE TABLE post_reactions (
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id     INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  kind        reaction_kind NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, post_id)
 );
 
 CREATE TABLE supports (
@@ -136,10 +152,10 @@ CREATE TABLE messages (
   )
 );
 
-CREATE INDEX idx_posts_ue      ON posts(ue);
-CREATE INDEX idx_posts_type    ON posts(type);
-CREATE INDEX idx_posts_author  ON posts(author_id);
-CREATE INDEX idx_posts_created ON posts(created_at DESC);
+CREATE INDEX idx_posts_feed    ON posts(created_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX idx_posts_pinned  ON posts(created_at DESC, id DESC) WHERE is_pinned AND deleted_at IS NULL;
+CREATE INDEX idx_post_attachments_post    ON post_attachments(post_id);
+CREATE INDEX idx_post_reactions_post_kind ON post_reactions(post_id, kind);
 CREATE INDEX idx_supports_ue   ON supports(ue);
 CREATE INDEX idx_msg_global    ON messages(is_global);
 CREATE INDEX idx_msg_sender    ON messages(sender_id);
