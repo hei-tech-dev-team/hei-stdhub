@@ -9,13 +9,12 @@ const { expect } = chai;
 
 /**
  * Routes reachable without a token, by design (authentication flows,
- * health check, push public key, public UE catalogue). Everything else
+ * health check, push public key). Everything else
  * must sit behind an explicit `requirePermission` marker.
  */
 const PUBLIC_ROUTES = new Set([
   "GET /api/health",
   "GET /api/push/vapid-key",
-  "GET /api/custom-ues",
   "POST /api/auth/login",
   "POST /api/auth/register",
   "POST /api/auth/verify-invite",
@@ -24,6 +23,9 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/auth/forgot-password/verify-code",
   "GET /api/auth/reset-password/:token",
   "POST /api/auth/reset-password",
+  // Authenticated by the HttpOnly refresh cookie + CSRF token, not a Bearer token.
+  "POST /api/auth/refresh",
+  "POST /api/auth/logout",
 ]);
 
 const ROLES = ["student", "teacher", "bde", "admin", "developer"];

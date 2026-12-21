@@ -62,6 +62,7 @@ const buildUser = (row) => ({
   ues: row.ues || [],
   avatar: row.avatar || null,
   token_version: row.token_version,
+  must_change_password: Boolean(row.must_change_password),
 });
 
 const publicUser = (user) => ({
@@ -143,7 +144,7 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
               s.revoked_at,
               u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
               COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
-              u.token_version
+              u.token_version, u.must_change_password
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.refresh_token_hash = $1 OR s.previous_refresh_token_hash = $1
@@ -392,7 +393,7 @@ const verifySession = async (sid, userId) => {
             s.expires_at,
             u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
             COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
-            u.token_version
+            u.token_version, u.must_change_password
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.id = $1 AND s.user_id = $2

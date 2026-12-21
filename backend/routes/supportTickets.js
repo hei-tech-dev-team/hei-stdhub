@@ -2,12 +2,13 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
 const { sendPushToUser } = require("../services/notificationService");
 
 const router = express.Router();
 
 // POST / — create a support ticket (any authenticated user)
-router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"), async (req, res) => {
+router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"), maxLength({ title: 255, description: 5000, page: 255 }), async (req, res) => {
   const { title, description, page } = req.body;
   if (!title?.trim() || !description?.trim())
     return res.status(400).json({ error: "Titre et description requis." });
@@ -147,7 +148,7 @@ router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTic
 });
 
 // POST /:id/respond — add a response to a ticket (developer + admin only)
-router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "supportTicket"), async (req, res) => {
+router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "supportTicket"), maxLength({ response: 5000 }), async (req, res) => {
   const { response } = req.body;
   if (!response?.trim())
     return res.status(400).json({ error: "Reponse requise." });

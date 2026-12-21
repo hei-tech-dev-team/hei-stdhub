@@ -4,12 +4,21 @@ const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const { logAdminAction } = require("../services/auditLog");
+const { limiter, byUser } = require("../services/rateLimit");
 const {
       revokeUserSessions,
       disconnectUser,
 } = require("../services/sessionService");
 
 const router = express.Router();
+
+const invitationLimiter = limiter({
+      name: "invitations",
+      windowMs: 60 * 60 * 1000,
+      max: 30,
+      keyGenerator: byUser,
+      message: { error: "Trop d'invitations créées, réessayez plus tard." },
+});
 
 const PRIVILEGED_ROLES = ["admin", "developer"];
 
@@ -140,8 +149,18 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       const validRoles = ["student", "teacher", "admin", "bde", "developer"];
       if (!validRoles.includes(role))
             return res.status(400).json({ error: "Rôle invalide." });
-      if (req.user.role === "developer" && parseInt(req.params.id) === req.user.id)
-            return res.status(403).json({ error: "Un developpeur ne peut pas modifier son propre rôle." });
+      if (parseInt(req.params.id, 10) === req.user.id)
+            return res.status(403).json({ error: "Impossible de modifier votre propre rôle." });
+      // Granting developer needs a second developer's approval (#131), which
+      // does not exist yet: the role is never granted through the API.
+      if (role === "developer")
+            return res.status(403).json({
+                  error: "Le role developpeur ne s'attribue pas via l'API.",
+            });
+      if (role === "admin" && req.user.role !== "developer")
+            return res.status(403).json({
+                  error: "Seul un developpeur peut attribuer le role admin.",
+            });
 
       try {
             const target = await loadManageableTarget(req, res);
@@ -150,10 +169,6 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
             let updated;
             try {
                   await client.query("BEGIN");
-                  if (role === "developer" && req.user.role !== "developer")
-                    return res.status(403).json({
-                          error: "Seul un developpeur peut attribuer ou modifier le role developpeur.",
-                    });
                   const { rows } = await client.query(
                         `UPDATE users SET role=$1, token_version = token_version + 1
                          WHERE id=$2
@@ -179,6 +194,11 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
             });
             res.json(updated);
       } catch (err) {
+            // chk_ref_format ties each role to a ref prefix (STD/PROF/ADMIN/DEV)
+            if (err.code === "23514")
+                  return res.status(400).json({
+                        error: "Ce rôle est incompatible avec la référence de l'utilisateur.",
+                  });
             console.error("ERREUR PATCH ROLE:", err.message);
             res.status(500).json({ error: "Erreur serveur." });
       }
@@ -306,7 +326,7 @@ const generateInviteCode = (role) => {
       return `${prefixes[role]}-${random}`;
 };
 
-router.post("/invitations", auth, requirePermission("user:inviteCreate", "user"), async (req, res) => {
+router.post("/invitations", auth, requirePermission("user:inviteCreate", "user"), invitationLimiter, async (req, res) => {
       const { role, max_uses } = req.body;
       if (!["student", "teacher"].includes(role))
             return res.status(400).json({ error: "Rôle invalide." });
@@ -332,7 +352,7 @@ router.post("/invitations", auth, requirePermission("user:inviteCreate", "user")
       }
 });
 
-router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate", "user"), async (req, res) => {
+router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate", "user"), invitationLimiter, async (req, res) => {
   const { role, count, max_uses } = req.body;
   if (!["student", "teacher"].includes(role))
     return res.status(400).json({ error: "Rôle invalide." });

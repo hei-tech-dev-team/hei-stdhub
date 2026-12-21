@@ -33,14 +33,19 @@ const FIXTURES = [
  * with real HTTP status codes, without ever reaching the handler.
  */
 const GUARD_ONLY_ROUTES = new Set([
-  "POST /api/messages/purge-test",
   "POST /api/suggestions/confirm",
+  // Would revoke the fixtures' own sessions and 401 every later route.
+  "POST /api/auth/logout-all",
 ]);
 
 // Placeholder for path parameters: no resource with this id exists, so the
 // handlers answer 400/404 instead of reading or writing real data.
 const PARAM_PATTERN = /:[A-Za-z0-9_]+/g;
 const MISSING_ID = "99999999";
+
+// Cookie + CSRF authenticated: a Bearer token is ignored and, without the
+// refresh cookie, every caller gets 401. Full flow in session.test.js.
+const COOKIE_AUTH_ROUTES = new Set(["POST /api/auth/refresh"]);
 
 const routes = collectRoutes(app);
 const routeKey = (route) => `${route.method} ${route.path}`;
@@ -97,6 +102,7 @@ function expectsAccess(route, label) {
 }
 
 function expectedStatus(route, label) {
+  if (COOKIE_AUTH_ROUTES.has(routeKey(route))) return "401 (no refresh cookie)";
   if (expectsAccess(route, label)) {
     return GUARD_ONLY_ROUTES.has(routeKey(route))
       ? "204 (guard passed, handler skipped)"
@@ -106,6 +112,7 @@ function expectedStatus(route, label) {
 }
 
 function actualStatusMatches(route, label, status) {
+  if (COOKIE_AUTH_ROUTES.has(routeKey(route))) return status === 401;
   const allowed = expectsAccess(route, label);
   if (GUARD_ONLY_ROUTES.has(routeKey(route))) {
     const expected = allowed ? 204 : label === "anonymous" ? 401 : 403;

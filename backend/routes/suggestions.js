@@ -3,9 +3,22 @@ const router = express.Router();
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
+
+// Explicit list: student_id must never reach the BDE, and nothing that could
+// identify the author of an anonymous suggestion either.
+const SUGGESTION_FIELDS = "id, titre, contenu, anonyme, statut, justification, created_at, updated_at";
+const AUTHOR_FIELDS = `
+  CASE WHEN s.anonyme THEN 'Anonyme' ELSE u.nom END AS nom,
+  CASE WHEN s.anonyme THEN '' ELSE u.prenom END AS prenom,
+  CASE WHEN s.anonyme THEN '' ELSE u.email END AS email,
+  CASE WHEN s.anonyme THEN '' ELSE u.ref END AS ref,
+  CASE WHEN s.anonyme THEN NULL ELSE u.role::text END AS auteur_role`;
+const SELECT_WITH_AUTHOR = `SELECT ${SUGGESTION_FIELDS.split(", ").map((f) => `s.${f}`).join(", ")}, ${AUTHOR_FIELDS}
+  FROM suggestions s JOIN users u ON s.student_id = u.id`;
 
 
-router.post("/", auth, requirePermission("suggestion:create", "suggestion"), async (req, res) => {
+router.post("/", auth, requirePermission("suggestion:create", "suggestion"), maxLength({ titre: 255, contenu: 5000 }), async (req, res) => {
   const { titre, contenu, anonyme } = req.body;
   if (!titre?.trim() || !contenu?.trim())
     return res.status(400).json({ error: "Titre et contenu requis." });
@@ -13,7 +26,7 @@ router.post("/", auth, requirePermission("suggestion:create", "suggestion"), asy
   try {
     const { rows } = await db.query(
       `INSERT INTO suggestions (student_id, titre, contenu, anonyme)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
+       VALUES ($1, $2, $3, $4) RETURNING ${SUGGESTION_FIELDS}`,
       [req.user.id, titre.trim(), contenu.trim(), anonyme === true],
     );
     res.status(201).json(rows[0]);
@@ -31,19 +44,13 @@ router.get("/", auth, requirePermission("suggestion:read", "suggestion"), async 
 
     const [dataResult, countResult] = await Promise.all([
       db.query(
-        `SELECT s.*,
-          CASE WHEN s.anonyme = true THEN 'Anonyme' ELSE u.nom END AS nom,
-          CASE WHEN s.anonyme = true THEN '' ELSE u.prenom END AS prenom,
-          CASE WHEN s.anonyme = true THEN '' ELSE u.email END AS email,
-          CASE WHEN s.anonyme = true THEN '' ELSE u.ref END AS ref,
-          u.role AS auteur_role
-         FROM suggestions s
-         JOIN users u ON s.student_id = u.id
+        `${SELECT_WITH_AUTHOR}
+         WHERE s.archived_at IS NULL
          ORDER BY s.created_at DESC
          LIMIT $1 OFFSET $2`,
         [pageLimit, pageOffset],
       ),
-      db.query("SELECT COUNT(*) FROM suggestions"),
+      db.query("SELECT COUNT(*) FROM suggestions WHERE archived_at IS NULL"),
     ]);
     res.json({
       suggestions: dataResult.rows,
@@ -57,7 +64,7 @@ router.get("/", auth, requirePermission("suggestion:read", "suggestion"), async 
   }
 });
 
-router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"), async (req, res) => {
+router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"), maxLength({ justification: 2000 }), async (req, res) => {
   const { statut, justification } = req.body;
   const validStatuts = ["recu", "accepte", "a_discuter", "refuse"];
   if (!validStatuts.includes(statut))
@@ -70,7 +77,7 @@ router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"),
   try {
     const { rows } = await db.query(
       `UPDATE suggestions SET statut=$1, justification=$2, updated_at=NOW()
-       WHERE id=$3 RETURNING *`,
+       WHERE id=$3 AND archived_at IS NULL RETURNING ${SUGGESTION_FIELDS}`,
       [statut, justification || null, req.params.id],
     );
     if (!rows.length)
@@ -85,13 +92,8 @@ router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"),
 router.post("/confirm", auth, requirePermission("suggestion:confirm", "suggestion"), async (req, res) => {
   try {
     const { rows: suggestions } = await db.query(
-      `SELECT s.*,
-        CASE WHEN s.anonyme = true THEN 'Anonyme' ELSE u.nom END AS nom,
-        CASE WHEN s.anonyme = true THEN '' ELSE u.prenom END AS prenom,
-        u.role AS auteur_role
-       FROM suggestions s
-       JOIN users u ON s.student_id = u.id
-       WHERE s.statut != 'recu'
+      `${SELECT_WITH_AUTHOR}
+       WHERE s.statut != 'recu' AND s.archived_at IS NULL
        ORDER BY s.statut, s.created_at`,
     );
 
@@ -136,7 +138,10 @@ router.post("/confirm", auth, requirePermission("suggestion:confirm", "suggestio
       [req.user.id, chatMsg],
     );
 
-    await db.query("DELETE FROM suggestions WHERE statut != 'recu'");
+    await db.query(
+      "UPDATE suggestions SET archived_at = NOW() WHERE id = ANY($1::int[])",
+      [suggestions.map((s) => s.id)],
+    );
 
     res.json({
       suggestions,

@@ -5,14 +5,9 @@ import { faTimes, faPlus, faCheck, faSpinner, faBook } from "@fortawesome/free-s
 export function TeacherUeModal({ teacher, availableUes, onClose, onSave }) {
   const [assignedUes, setAssignedUes] = useState(teacher.ues || []);
   const [selectedUe, setSelectedUe] = useState("");
-  const [modalFilterLevel, setModalFilterLevel] = useState("ALL");
   const [saving, setSaving] = useState(false);
 
-  const unassignedUes = availableUes.filter(
-    (u) =>
-      !assignedUes.includes(u.ue) &&
-      (modalFilterLevel === "ALL" || u.level === modalFilterLevel)
-  );
+  const unassignedUes = availableUes.filter((u) => !assignedUes.includes(u.ue));
 
   const handleAdd = () => {
     if (!selectedUe) return;
@@ -53,28 +48,7 @@ export function TeacherUeModal({ teacher, availableUes, onClose, onSave }) {
         </div>
 
         <div className="space-y-2 mb-5">
-          <div className="flex items-center justify-between text-xs font-medium text-navy/50">
-            <span>Ajouter une UE</span>
-            <div className="flex gap-1">
-              {["ALL", "L1", "L2", "L3"].map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => {
-                    setModalFilterLevel(lvl);
-                    setSelectedUe("");
-                  }}
-                  className={`px-2 py-0.5 rounded text-[10px] font-medium transition ${
-                    modalFilterLevel === lvl
-                      ? "bg-purple-600 text-white"
-                      : "bg-gray-100 text-gray-500 hover:bg-gray-200"
-                  }`}
-                >
-                  {lvl === "ALL" ? "Tous" : lvl}
-                </button>
-              ))}
-            </div>
-          </div>
+          <div className="text-xs font-medium text-navy/50">Ajouter une UE</div>
 
           <div className="flex gap-2">
             <select
@@ -85,7 +59,7 @@ export function TeacherUeModal({ teacher, availableUes, onClose, onSave }) {
               <option value="">-- Sélectionner une UE --</option>
               {unassignedUes.map((u) => (
                 <option key={u.id} value={u.ue}>
-                  {u.ue} ({u.level})
+                  {u.ue}
                 </option>
               ))}
             </select>

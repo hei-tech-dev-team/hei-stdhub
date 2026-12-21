@@ -1,3 +1,4 @@
+import { safeUrl } from "../../utils/safeUrl";
 import { useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faFileAlt, faDownload, faImage } from "@fortawesome/free-solid-svg-icons";
@@ -30,7 +31,7 @@ export default function AttachmentList({ attachments = [] }) {
                                     </div>
                                 ) : (
                                     <img
-                                        src={img.url}
+                                        src={safeUrl(img.url) ?? undefined}
                                         alt={img.file_name || "Pièce jointe"}
                                         loading="lazy"
                                         onError={() => setFailedImages((prev) => ({ ...prev, [img.id]: true }))}
@@ -54,7 +55,7 @@ export default function AttachmentList({ attachments = [] }) {
                     {files.map((file) => (
                         <a
                             key={file.id || file.url}
-                            href={file.url}
+                            href={safeUrl(file.url) ?? undefined}
                             target="_blank"
                             rel="noopener noreferrer"
                             download={file.file_name}

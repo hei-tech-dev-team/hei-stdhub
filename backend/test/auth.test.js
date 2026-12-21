@@ -387,19 +387,20 @@ describe("AUTH — POST /login unifié", () => {
     expect(res.body.user).to.have.property("ref", "ADMIN001");
   });
 
-  it("rejects invalid ref format → 400", async () => {
-    const res = await agent
-      .post("/api/auth/login")
-      .send({ ref: "TOTO", password: "password" });
-    expect(res.status).to.equal(400);
-    expect(res.body).to.have.property("error", "Format de référence invalide.");
+  it("signs in with the email or the pseudo as well as the ref (#182)", async () => {
+    for (const ref of ["stdhub.admin@gmail.com", "admin", "ADMIN"]) {
+      const res = await agent.post("/api/auth/login").send({ ref, password: "password" });
+      expect(res.status, ref).to.equal(200);
+      expect(res.body.user).to.have.property("ref", "ADMIN001");
+    }
   });
 
-  it("rejects email as ref → 400", async () => {
-    const res = await agent
-      .post("/api/auth/login")
-      .send({ ref: "hei.test@gmail.com", password: "password" });
-    expect(res.status).to.equal(400);
+  it("answers an unknown identifier with the generic 401", async () => {
+    for (const ref of ["TOTO", "nobody@example.com"]) {
+      const res = await agent.post("/api/auth/login").send({ ref, password: "password" });
+      expect(res.status, ref).to.equal(401);
+      expect(res.body.error).to.equal("Identifiant ou mot de passe incorrect.");
+    }
   });
 
   it("unknown ref and wrong password share the same 401 message", async () => {
@@ -411,7 +412,7 @@ describe("AUTH — POST /login unifié", () => {
       .send({ ref: "ADMIN001", password: "mauvais-mdp" });
     expect(unknown.status).to.equal(401);
     expect(wrongPwd.status).to.equal(401);
-    expect(unknown.body.error).to.equal("Référence ou mot de passe incorrect.");
+    expect(unknown.body.error).to.equal("Identifiant ou mot de passe incorrect.");
     expect(wrongPwd.body.error).to.equal(unknown.body.error);
   });
 });

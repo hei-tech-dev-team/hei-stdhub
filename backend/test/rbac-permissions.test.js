@@ -77,7 +77,6 @@ const ROLE_LIST_ACTIONS = [
   ["user:inviteBulkCreate", "user", ["admin", "developer"]],
   ["user:roleUpgrade", "user", ["admin", "developer"]],
   ["user:ueAssign", "user", ["admin"]],
-  ["system:purgeGlobalMessages", "system", ["admin", "developer"]],
   ["bde:kanban:join", "bde", ["bde"]],
   ["bde:kanban:update", "bde", ["bde"]],
 ];
@@ -150,7 +149,6 @@ describe("RBAC — shared permission model (unit)", () => {
         "user:inviteCreate",
         "user:inviteBulkCreate",
         "user:roleUpgrade",
-        "system:purgeGlobalMessages",
         "supportTicket:read",
         "bugReport:read",
         "customUe:create",
@@ -162,9 +160,7 @@ describe("RBAC — shared permission model (unit)", () => {
             ? "bugReport"
             : action.startsWith("customUe")
               ? "customUe"
-              : action.startsWith("system")
-                ? "system"
-                : "user";
+              : "user";
         expect(can(asUser("admin"), action, resource), `admin → ${action}`).to.equal(true);
         expect(can(asUser("developer"), action, resource), `developer → ${action}`).to.equal(true);
         for (const role of ["bde", "teacher", "student"]) {
@@ -188,7 +184,7 @@ describe("RBAC — shared permission model (unit)", () => {
       expect(can({ id: 1, role: "ghost" }, "post:read", "post")).to.equal(false);
       expect(can({ id: 1, role: "" }, "post:read", "post")).to.equal(false);
       expect(can({ id: 1, role: 7 }, "post:read", "post")).to.equal(false);
-      expect(can({ id: 1, role: "superadmin" }, "system:purgeGlobalMessages", "system")).to.equal(false);
+      expect(can({ id: 1, role: "superadmin" }, "user:delete", "user")).to.equal(false);
     });
 
     it("denies unknown actions", () => {

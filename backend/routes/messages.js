@@ -5,20 +5,82 @@ const crypto = require("crypto");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const storage = require("../services/storage");
-const { sendPushToUser, sendPushToAll } = require("../services/notificationService");
+const { sendPushToUser } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
+const maxLength = require("../middleware/maxLength");
 const router = express.Router();
 
 // ownership context helper for delete on :id (sender only)
 
-const rateLimit = require("express-rate-limit");
+const { limiter, byUser } = require("../services/rateLimit");
 
-const reactionsLimiter = rateLimit({
+const reactionsLimiter = limiter({ name: "reactions", windowMs: 60 * 1000, max: 30 });
+
+const uploadLimiter = limiter({
+  name: "chat-upload",
+  windowMs: 60 * 60 * 1000,
+  max: 60,
+  keyGenerator: byUser,
+  message: { error: "Trop de fichiers envoyés, réessayez plus tard." },
+});
+
+// Per-user cap on global chat messages (#188): one global message fans out
+// to every socket, so a single account must not be able to flood it.
+const globalMessageLimiter = limiter({
+  name: "global-message",
   windowMs: 60 * 1000,
   max: 30,
-  standardHeaders: true,
-  legacyHeaders: false,
+  keyGenerator: byUser,
+  skip: (req) => !req.body?.is_global,
+  message: { error: "Trop de messages dans le chat global, ralentissez." },
 });
+
+// [FILE:name:url:type:size] attachments may only point at our own uploads:
+// Cloudinary over https or this API's /uploads (#139). The frontend filters
+// too, but other clients read the same content.
+const isTrustedAttachmentUrl = (raw) => {
+  if (raw.startsWith("/uploads/")) return true;
+  const api = process.env.PUBLIC_API_URL;
+  if (api && raw.startsWith(`${api.replace(/\/$/, "")}/uploads/`)) return true;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.hostname === "res.cloudinary.com";
+  } catch {
+    return false;
+  }
+};
+const FILE_TAG = /^\[FILE:.*?:(.+?)(?::(?:img|file)(?::\d+)?)?\]$/;
+const hasUntrustedAttachment = (content) => {
+  if (!content.includes("[FILE:")) return false;
+  const match = content.trim().match(FILE_TAG);
+  return !match || !isTrustedAttachmentUrl(match[1]);
+};
+
+const MAX_MENTIONS = 10;
+
+// Global chat pushes only the @mentioned members, never everyone (#188).
+const notifyMentions = async (content, senderId, senderName, messageId) => {
+  const pseudos = [...new Set(content.match(/@([\w.-]+)/g) || [])]
+    .map((m) => m.slice(1))
+    .slice(0, MAX_MENTIONS);
+  if (!pseudos.length) return;
+  const { rows } = await db.query(
+    "SELECT id FROM users WHERE pseudo = ANY($1::text[]) AND id <> $2",
+    [pseudos, senderId],
+  );
+  const body = `${senderName}: ${content.replace(/\[FILE:[^\]]+\]/g, "[Fichier]").slice(0, 200)}`;
+  await Promise.all(
+    rows.map((r) =>
+      sendPushToUser(r.id, {
+        title: "HEI STDhub – Mention",
+        body,
+        tag: `mention-${messageId}`,
+        url: "/chat",
+        type: "mention",
+      }),
+    ),
+  );
+};
 
 const REACTIONS_SUBQUERY = `
   (
@@ -40,14 +102,12 @@ const REACTIONS_SUBQUERY = `
 router.get("/search", auth, requirePermission("user:read", "user"), async (req, res) => {
   const { q } = req.query;
   if (!q?.trim()) return res.json([]);
-  const isDeveloper = req.user.role === "developer";
   try {
     const { rows } = await db.query(
       `SELECT id, ref, pseudo, role, avatar
        FROM users
        WHERE id != $1
          AND (pseudo ILIKE $2 OR ref ILIKE $2)
-         ${isDeveloper ? "" : "AND role != 'developer'"}
        ORDER BY pseudo
        LIMIT 10`,
       [req.user.id, `%${q}%`],
@@ -62,12 +122,8 @@ router.get("/search", auth, requirePermission("user:read", "user"), async (req, 
 router.get("/contacts", auth, requirePermission("user:read", "user"), async (req, res) => {
   try {
     const { q, limit = 200, offset = 0 } = req.query;
-    const isDeveloper = req.user.role === "developer";
     const params = [req.user.id];
     let whereClause = "WHERE id != $1";
-    if (!isDeveloper) {
-      whereClause += " AND role != 'developer'";
-    }
     if (q?.trim()) {
       params.push(`%${q.trim()}%`);
       whereClause += ` AND (pseudo ILIKE $${params.length} OR ref ILIKE $${params.length})`;
@@ -214,30 +270,13 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
   }
 });
 
-// POST /purge-test —  (admin + developer only, debug)
-let purgeInProgress = false;
-router.post("/purge-test", auth, requirePermission("system:purgeGlobalMessages", "system"), async (req, res) => {
-  if (purgeInProgress) {
-    return res.status(429).json({ error: "Une purge est déjà en cours." });
-  }
-  purgeInProgress = true;
-  try {
-    const { purgeGlobalMessages } = require("../services/messagePurgeJob");
-    await purgeGlobalMessages(req.app.get("io"));
-    res.json({ success: true });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ error: "Erreur lors de la purge." });
-  } finally {
-    purgeInProgress = false;
-  }
-});
-
 // Send a message (global or private)
-router.post("/", auth, requirePermission("message:send", "message"), async (req, res) => {
+router.post("/", auth, requirePermission("message:send", "message"), maxLength({ content: 2000 }), globalMessageLimiter, async (req, res) => {
   const { receiver_id, is_global, reply_to_id = null } = req.body;
   const content = typeof req.body.content === "string" ? req.body.content : "";
   if (!content.trim()) return res.status(400).json({ error: "Message vide." });
+  if (hasUntrustedAttachment(content))
+    return res.status(400).json({ error: "Pièce jointe invalide." });
   if (!is_global && !receiver_id)
     return res.status(400).json({ error: "Destinataire requis." });
 
@@ -304,13 +343,8 @@ router.post("/", auth, requirePermission("message:send", "message"), async (req,
 
     if (is_global) {
       if (io) io.emit("message:global", fullMsg);
-      sendPushToAll({
-        title: "HEI STDhub – Chat global",
-        body: `${senderName}: ${content.replace(/\[FILE:[^\]]+\]/g, "[Fichier]").slice(0, 200)}`,
-        tag: `global-${msg.id}`,
-        url: "/chat",
-        type: "global_message",
-      }).catch((err) => console.error("sendPushToAll error (messages):", err?.message));
+      notifyMentions(content, req.user.id, senderName, msg.id)
+        .catch((err) => console.error("notifyMentions error (messages):", err?.message));
     } else {
       if (io) {
         io.to(`user:${receiver_id}`).emit("message:private", fullMsg);
@@ -457,8 +491,15 @@ router.post("/global/read", auth, requirePermission("message:read", "message"), 
   }
 });
 
+// Reaction/deletion events go only to the people who can see the message.
+const emitToConversation = (io, msg, event, payload) => {
+  if (!io) return;
+  if (msg.is_global) io.to("global-chat").emit(event, payload);
+  else io.to(`user:${msg.sender_id}`).to(`user:${msg.receiver_id}`).emit(event, payload);
+};
+
 // add reaction to a message (toggle)
-router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), async (req, res) => {
+router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), maxLength({ emoji: 10 }), async (req, res) => {
   const messageId = parseInt(req.params.id);
   const { emoji } = req.body;
   const userId = req.user.id;
@@ -467,6 +508,13 @@ router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message
   if (isNaN(messageId)) return res.status(400).json({ error: "messageId invalide." });
 
   try {
+    const { rows: visible } = await db.query(
+      `SELECT id, is_global, sender_id, receiver_id FROM messages
+       WHERE id = $1 AND (is_global OR sender_id = $2 OR receiver_id = $2)`,
+      [messageId, userId],
+    );
+    if (!visible.length) return res.status(404).json({ error: "Message introuvable." });
+
     const { rows: existing } = await db.query(
       `SELECT id, emoji FROM message_reactions
        WHERE message_id = $1 AND user_id = $2`,
@@ -501,8 +549,7 @@ router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message
       [messageId],
     );
 
-    const io = req.app.get("io");
-    if (io) io.emit("message:reaction", { messageId, reactions });
+    emitToConversation(req.app.get("io"), visible[0], "message:reaction", { messageId, reactions });
 
     res.json({ action, messageId, reactions });
   } catch (err) {
@@ -524,8 +571,7 @@ router.delete("/:id", auth, requirePermission("message:delete", "message"), asyn
 
     const msg = rows[0];
 
-    const io = req.app.get("io");
-    if (io) io.emit("message:deleted", {
+    emitToConversation(req.app.get("io"), msg, "message:deleted", {
       messageId: msg.id,
       isGlobal: msg.is_global,
       receiverId: msg.receiver_id,
@@ -540,7 +586,7 @@ router.delete("/:id", auth, requirePermission("message:delete", "message"), asyn
 });
 
 // Upload a file to Cloudinary (or local disk) for chat sharing
-router.post("/upload", auth, requirePermission("message:attachment", "message"), storage.single("file"), async (req, res) => {
+router.post("/upload", auth, requirePermission("message:attachment", "message"), uploadLimiter, storage.single("file"), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Fichier requis." });
   try {
     const f = await storage.saveFile(req.file, "chat");

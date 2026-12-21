@@ -243,8 +243,8 @@ Render, and the rotation procedure is in `SECRET_ROTATION.md`.
 | CLIENT_URL | **Yes** | — | Frontend URL for CORS |
 | NODE_ENV | No | — | Set to `production` for prod |
 | BACKEND_URL | No | — | Self-ping URL for Render keep-alive |
-| VAPID_PUBLIC_KEY | No | auto-generated | VAPID public key (persist in prod) |
-| VAPID_PRIVATE_KEY | No | auto-generated | VAPID private key (persist in prod) |
+| VAPID_PUBLIC_KEY | Yes | — | VAPID public key (`node scripts/rotate-secrets.js`) |
+| VAPID_PRIVATE_KEY | Yes | — | VAPID private key |
 | CLOUDINARY_* | No | — | Cloudinary config (3 vars) |
 | DB_POOL_MAX | No | 25 | Max pool connections |
 | DB_IDLE_TIMEOUT | No | 30000 | Idle connection timeout |

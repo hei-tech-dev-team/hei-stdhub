@@ -27,6 +27,7 @@ CREATE TABLE users (
   avatar     VARCHAR      NULL,
   ues        TEXT[]       DEFAULT '{}',
   first_login BOOLEAN NOT NULL DEFAULT TRUE,
+  must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
   token_version INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMP    NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMP    NOT NULL DEFAULT NOW(),
@@ -171,6 +172,7 @@ CREATE TABLE IF NOT EXISTS suggestions (
   anonyme       BOOLEAN NOT NULL DEFAULT FALSE,
   statut        VARCHAR(20) NOT NULL DEFAULT 'recu',
   justification TEXT NULL,
+  archived_at   TIMESTAMP NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
   updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
 );
@@ -280,3 +282,10 @@ CREATE TRIGGER trg_users_updated_at
 CREATE TRIGGER trg_posts_updated_at
   BEFORE UPDATE ON posts
   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
+
+-- Shared rate-limit counters (services/rateLimit.js)
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key      VARCHAR(255) PRIMARY KEY,
+  hits     INTEGER      NOT NULL,
+  reset_at TIMESTAMPTZ  NOT NULL
+);

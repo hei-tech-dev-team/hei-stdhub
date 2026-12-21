@@ -87,6 +87,15 @@ api.interceptors.response.use(
       url.includes("/auth/register") ||
       url.includes("/auth/verify-invite");
 
+    // Accounts created by an admin must replace their one-time password first.
+    if (
+      status === 403 &&
+      err.response?.data?.code === "PASSWORD_CHANGE_REQUIRED" &&
+      window.location.pathname !== "/profile"
+    ) {
+      window.location.href = "/profile?password=required";
+    }
+
     if (status === 401 && !isAuthRoute && !config?.__authRetried) {
       config.__authRetried = true;
       try {

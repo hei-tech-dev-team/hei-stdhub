@@ -41,7 +41,7 @@ session model.
 |----------|----------|---------|-------------|
 | `PORT` | No | `3001` | Server port |
 | `DATABASE_URL` | **Yes** | — | PostgreSQL connection string |
-| `JWT_SECRET` | **Yes** | — | JWT signing secret (strong random string) |
+| `JWT_SECRET` | **Yes** | — | JWT signing secret, at least 32 bytes in production (the server exits otherwise) |
 | `JWT_ISSUER` | No | `hei-stdhub-api` | Expected `iss` claim |
 | `JWT_AUDIENCE` | No | `hei-stdhub-web` | Expected `aud` claim |
 | `ACCESS_TOKEN_TTL_SECONDS` | No | `900` | Access token lifetime (15 minutes) |
@@ -51,11 +51,12 @@ session model.
 | `MAX_SESSIONS_PER_USER` | No | `20` | Active sessions per user; `1000` in tests |
 | `SESSION_RETENTION_DAYS` | No | `30` | Retention after expiry/revocation |
 | `AUTH_PROXY_SECRET` | With proxy | — | Shared secret so Render trusts `X-Forwarded-For` from the Vercel proxy |
-| `CLIENT_URL` | **Yes** | — | Frontend URL for CORS |
+| `CLIENT_URL` | **Yes** | — | Frontend URL, main allowed CORS origin (localhost is allowed only outside production) |
+| `CORS_ORIGINS` | No | — | Extra allowed origins, comma-separated |
 | `NODE_ENV` | No | — | Set to `production` for prod |
 | `BACKEND_URL` | No | — | Self-ping URL for Render keep-alive |
-| `VAPID_PUBLIC_KEY` | Production | auto-generated (dev only) | Required when `NODE_ENV=production` — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
-| `VAPID_PRIVATE_KEY` | Production | auto-generated (dev only) | Required when `NODE_ENV=production` |
+| `VAPID_PUBLIC_KEY` | **Yes** | — | Required in every environment (nothing is generated at runtime) — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
+| `VAPID_PRIVATE_KEY` | **Yes** | — | Required in every environment |
 | `CLOUDINARY_CLOUD_NAME` | No | — | Cloudinary cloud name |
 | `CLOUDINARY_API_KEY` | No | — | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | No | — | Cloudinary API secret |
