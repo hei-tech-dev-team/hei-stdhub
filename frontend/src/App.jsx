@@ -124,7 +124,7 @@ export default function App() {
         <meta name="keywords" content="HEI STDhub, HEI stdhub, hei-stdhub, HEI students, HEI étudiants, HEI cours, HEI TD, HEI archives, HEI campus" />
         <meta name="robots" content="index, follow" />
         <meta name="google-site-verification" content="0aPPiamPtnQc4mFJun2ATrN1P8--rtRj2aaan-nNM3Q" />
-        <link rel="canonical" href="https://stdhub.vercel.app" />
+        <link rel="canonical" href="https://hei-stdhub.vercel.app" />
       </Helmet>
       <ServerWakingBanner />
       <Suspense fallback={<LoadingFallback />}>

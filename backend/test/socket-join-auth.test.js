@@ -5,6 +5,7 @@ const { io: ioc } = require("socket.io-client");
 
 const app = require("../server");
 const db = require("../db");
+const { insertUser } = require("../db/seed.dev");
 const { createSession } = require("../services/sessionService");
 const { signAccessToken } = require("../services/tokenAuth");
 
@@ -43,24 +44,24 @@ describe("SOCKET.IO — user:join binds to the authenticated identity", () => {
     const staleIds = stale.map((row) => row.id);
     if (staleIds.length) {
       await db.query(
-        "DELETE FROM messages WHERE sender_id = ANY($1::int[]) OR receiver_id = ANY($1::int[])",
+        "DELETE FROM messages WHERE sender_id = ANY($1::uuid[]) OR receiver_id = ANY($1::uuid[])",
         [staleIds],
       );
-      await db.query("DELETE FROM users WHERE id = ANY($1::int[])", [staleIds]);
+      await db.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [staleIds]);
     }
     const hash = await bcrypt.hash("password", 4);
-    const { rows } = await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, first_login)
-       VALUES
-         ('STD97801', 'Socket', 'Victim', 'hei.socket.97801@gmail.com', 'sock_victim', $1, 'student', FALSE),
-         ('STD97802', 'Socket', 'Attacker', 'hei.socket.97802@gmail.com', 'sock_attacker', $1, 'student', FALSE),
-         ('STD97803', 'Socket', 'Sender', 'hei.socket.97803@gmail.com', 'sock_sender', $1, 'student', FALSE)
-       RETURNING id, ref, token_version`,
-      [hash],
-    );
-    users.victim = rows[0];
-    users.attacker = rows[1];
-    users.sender = rows[2];
+    const fixture = [
+      ["victim", "STD97801", "Victim", "sock_victim"],
+      ["attacker", "STD97802", "Attacker", "sock_attacker"],
+      ["sender", "STD97803", "Sender", "sock_sender"],
+    ];
+    for (const [role, ref, prenom, pseudo] of fixture) {
+      const id = await insertUser(db, {
+        ref, nom: "Socket", prenom, email: `hei.socket.${ref.slice(3)}@gmail.com`,
+        pseudo, password: hash, role: "student",
+      });
+      users[role] = { id, ref, token_version: 0 };
+    }
 
     for (const role of Object.keys(users)) {
       const session = await createSession({ user: users[role], req: fakeReq });
@@ -77,8 +78,8 @@ describe("SOCKET.IO — user:join binds to the authenticated identity", () => {
     clients.forEach((s) => s.close());
     await new Promise((resolve) => io.httpServer.close(resolve));
     const ids = Object.values(users).map((user) => user.id);
-    await db.query("DELETE FROM messages WHERE sender_id = ANY($1::int[]) OR receiver_id = ANY($1::int[])", [ids]);
-    await db.query("DELETE FROM users WHERE id = ANY($1::int[])", [ids]);
+    await db.query("DELETE FROM messages WHERE sender_id = ANY($1::uuid[]) OR receiver_id = ANY($1::uuid[])", [ids]);
+    await db.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [ids]);
   });
 
   it("ignores a spoofed user id and never leaks private messages to the attacker", function (done) {

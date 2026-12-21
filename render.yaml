@@ -18,11 +18,13 @@ services:
       - key: NODE_VERSION
         value: "22"
       - key: CLIENT_URL
-        value: https://stdhub.vercel.app
+        value: https://hei-stdhub.vercel.app
       - key: PUBLIC_API_URL
         value: https://stdhub.onrender.com
       - key: JWT_SECRET
         generateValue: true
+      - key: DATA_KEY # openssl rand -base64 32; keep a copy, data is unreadable without it
+        sync: false
       - key: DATABASE_URL # Neon pooled URL (host with -pooler)
         sync: false
       - key: AUTH_PROXY_SECRET # same value as on Vercel

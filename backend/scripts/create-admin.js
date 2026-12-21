@@ -38,11 +38,17 @@ async function main() {
     throw new Error(`Password (stdin) must be at least ${MIN_PASSWORD_LENGTH} characters`);
 
   const db = require("../db");
+  const { sealUser } = require("../services/crypto");
+  const sealed = sealUser({
+    nom: values.nom.trim(),
+    prenom: values.prenom.trim(),
+    email: values.email.trim().toLowerCase(),
+  });
   const { rows } = await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, first_login)
-     VALUES ($1, $2, $3, $4, $5, $6, 'admin', FALSE)
+    `INSERT INTO users (ref, nom, prenom, email, email_lookup, pseudo, password, role, first_login)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'admin', FALSE)
      RETURNING id, ref`,
-    [ref, values.nom.trim(), values.prenom.trim(), values.email.trim().toLowerCase(),
+    [ref, sealed.nom, sealed.prenom, sealed.email, sealed.email_lookup,
       values.pseudo.trim(), await bcrypt.hash(password, 10)],
   );
   console.log(`Admin ${rows[0].ref} created (id ${rows[0].id}).`);

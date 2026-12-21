@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { UNKNOWN_ID } = require("./helpers/ids");
 
 const { expect } = chai;
 
@@ -43,7 +44,7 @@ describe("SUPPORTS & CUSTOM UES — authorization (#142)", () => {
   });
 
   it("returns 404 for an unknown support link", async () => {
-    expect((await del(adminToken, 999999)).status).to.equal(404);
+    expect((await del(adminToken, UNKNOWN_ID)).status).to.equal(404);
   });
 
   it("requires authentication to list custom UEs", async () => {

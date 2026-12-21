@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { SEED_IDS, UNKNOWN_ID } = require("./helpers/ids");
 
 const { expect } = chai;
 
@@ -74,7 +75,7 @@ describe("SUPPORTS — CRUD & access control", () => {
   });
 
   it("DELETE /supports/:id without token returns 401", async () => {
-    const res = await agent.delete("/api/supports/1");
+    const res = await agent.delete(`/api/supports/${UNKNOWN_ID}`);
     expect(res.status).to.equal(401);
   });
 });
@@ -118,7 +119,7 @@ describe("SUGGESTIONS — CRUD & BDE access", () => {
   });
 
   it("PATCH /suggestions/:id without token returns 401", async () => {
-    const res = await agent.patch("/api/suggestions/1").send({ statut: "accepte" });
+    const res = await agent.patch(`/api/suggestions/${UNKNOWN_ID}`).send({ statut: "accepte" });
     expect(res.status).to.equal(401);
   });
 
@@ -131,7 +132,7 @@ describe("SUGGESTIONS — CRUD & BDE access", () => {
 describe("ADMIN — Extended access control", () => {
   itWithToken("PATCH /admin/users/:id/role without role returns 400", async () => {
     const res = await agent
-      .patch("/api/admin/users/1/role")
+      .patch(`/api/admin/users/${SEED_IDS.admin}/role`)
       .set("Authorization", `Bearer ${adminToken}`)
       .send({});
     expect(res.status).to.equal(400);
@@ -139,7 +140,7 @@ describe("ADMIN — Extended access control", () => {
 
   itWithToken("PATCH /admin/users/:id/role with invalid role returns 400", async () => {
     const res = await agent
-      .patch("/api/admin/users/1/role")
+      .patch(`/api/admin/users/${SEED_IDS.admin}/role`)
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ role: "superadmin" });
     expect(res.status).to.equal(400);
@@ -195,7 +196,7 @@ describe("AUTH — Extended edge cases", () => {
 describe("MESSAGES — Extended coverage", () => {
   itWithToken("GET /messages/private/:id returns 200 or 500", async () => {
     const res = await agent
-      .get("/api/messages/private/2")
+      .get(`/api/messages/private/${SEED_IDS.student}`)
       .set("Authorization", `Bearer ${adminToken}`);
     expect([200, 500]).to.include(res.status);
     if (res.status === 200) expect(res.body).to.be.an("array");
@@ -203,7 +204,7 @@ describe("MESSAGES — Extended coverage", () => {
 
   itWithToken("PATCH /messages/:id/seen with non-existent message returns 404", async () => {
     const res = await agent
-      .patch("/api/messages/999999/seen")
+      .patch(`/api/messages/${UNKNOWN_ID}/seen`)
       .set("Authorization", `Bearer ${adminToken}`);
     expect(res.status).to.equal(404);
   });

@@ -1,5 +1,14 @@
 const db = require("../db");
 const webpush = require("web-push");
+const { encrypt, decrypt, lookup } = require("./crypto");
+
+// Subscriptions are stored encrypted; endpoint_lookup finds one by endpoint.
+const openSubscription = (row) => ({
+  endpoint: decrypt(row.endpoint),
+  auth: decrypt(row.auth),
+  p256dh: decrypt(row.p256dh),
+  endpoint_lookup: row.endpoint_lookup,
+});
 
 const CONCURRENCY_LIMIT = 10;
 
@@ -39,7 +48,7 @@ async function sendPushWithConcurrency(subscriptions, payload) {
           payload,
         ).catch(async (err) => {
           if (err.statusCode === 410 || err.statusCode === 404) {
-            await db.query(`DELETE FROM push_subscriptions WHERE endpoint=$1`, [sub.endpoint]);
+            await db.query(`DELETE FROM push_subscriptions WHERE endpoint_lookup=$1`, [lookup(sub.endpoint)]);
           }
         }),
       ),
@@ -54,7 +63,7 @@ async function saveNotification(userId, type, title, body, data = {}) {
     await db.query(
       `INSERT INTO push_notifications (user_id, type, title, body, data)
        VALUES ($1, $2, $3, $4, $5)`,
-      [userId, type, title, body || "", JSON.stringify(data)],
+      [userId, type, encrypt(title), encrypt(body || ""), encrypt(JSON.stringify(data))],
     );
   } catch (err) {
     console.error("Failed to save notification:", err.message);
@@ -69,7 +78,7 @@ async function saveNotificationsBatch(users, type, title, body, data) {
     let idx = 1;
     for (const uid of users) {
       values.push(`($${idx}, $${idx + 1}, $${idx + 2}, $${idx + 3}, $${idx + 4})`);
-      params.push(uid, type, title, body || "", JSON.stringify(data));
+      params.push(uid, type, encrypt(title), encrypt(body || ""), encrypt(JSON.stringify(data)));
       idx += 5;
     }
     await db.query(
@@ -87,13 +96,13 @@ async function sendPushToUser(userId, { title, body, tag, url, type }) {
 
   try {
     const { rows } = await db.query(
-      `SELECT endpoint, auth_key AS "auth", p256dh_key AS "p256dh"
+      `SELECT endpoint, endpoint_lookup, auth_key AS "auth", p256dh_key AS "p256dh"
        FROM push_subscriptions WHERE user_id=$1`,
       [userId],
     );
     if (!rows.length) return;
     const payload = JSON.stringify(data);
-    await sendPushWithConcurrency(rows, payload);
+    await sendPushWithConcurrency(rows.map(openSubscription), payload);
   } catch (err) {
     console.error("sendPushToUser error:", err.message);
   }
@@ -111,12 +120,12 @@ async function sendPushToAll({ title, body, tag, url, type }) {
 
   try {
     const { rows } = await db.query(
-      `SELECT DISTINCT ON (endpoint) endpoint, auth_key AS "auth", p256dh_key AS "p256dh"
+      `SELECT DISTINCT ON (endpoint_lookup) endpoint, endpoint_lookup, auth_key AS "auth", p256dh_key AS "p256dh"
        FROM push_subscriptions`,
     );
     if (!rows.length) return;
     const payload = JSON.stringify(data);
-    await sendPushWithConcurrency(rows, payload);
+    await sendPushWithConcurrency(rows.map(openSubscription), payload);
   } catch (err) {
     console.error("sendPushToAll push error:", err.message);
   }

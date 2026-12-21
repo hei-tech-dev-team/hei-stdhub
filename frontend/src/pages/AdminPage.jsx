@@ -907,7 +907,8 @@ export default function AdminPage() {
                     <div key={inv.id} className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                          <span className="font-semibold text-navy text-lg tracking-widest">{inv.code}</span>
+                          {/* The server keeps only a digest: the code is shown once, right after creation. */}
+                          <span className="font-semibold text-navy text-lg tracking-widest">{inv.code || "••••••••"}</span>
                           <div className="flex gap-1.5 flex-wrap">
                             {full && !expired && <span className="bg-gray-100 text-gray-600 text-xs font-medium px-2 py-0.5 rounded-full border border-gray-200">Épuisé</span>}
                             {!full && expired && <span className="bg-red-50 text-red-500 text-xs font-medium px-2 py-0.5 rounded-full border border-red-200">Expiré</span>}
@@ -922,7 +923,7 @@ export default function AdminPage() {
                         </p>
                       </div>
                       <div className="flex gap-2 shrink-0">
-                        {!full && !expired && (
+                        {inv.code && !full && !expired && (
                           <button
                             type="button"
                             onClick={() => handleCopy(inv.id, inv.code)}

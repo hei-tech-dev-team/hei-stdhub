@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -50,6 +50,7 @@ jobs:
         run: |
           {
             echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "DATA_KEY=$(openssl rand -base64 32)"
             node -e 'const k=require("web-push").generateVAPIDKeys();console.log("VAPID_PUBLIC_KEY="+k.publicKey);console.log("VAPID_PRIVATE_KEY="+k.privateKey)'
           } >> "$GITHUB_ENV"
       - name: Seed database (schema + dev/test-only accounts)
@@ -57,7 +58,7 @@ jobs:
           PGOPTIONS: "-c client_min_messages=warning"
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.dev.sql
+          node db/seed.dev.js
       - name: Lint
         if: ${{ hashFiles('backend/eslint.config.*') != '' }}
         run: npm run lint
@@ -140,7 +141,7 @@ jobs:
     if: ${{ needs.detect.outputs.e2e == 'true' }}
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -168,11 +169,13 @@ jobs:
           npm ci --prefix e2e
           npx --prefix e2e playwright install --with-deps chromium
       - name: Generate ephemeral secrets
-        run: echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+        run: |
+          echo "JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "DATA_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
       - name: Seed database (schema + dev/test-only accounts)
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/seed.dev.sql
+          node backend/db/seed.dev.js
       - run: npm test --prefix e2e
       - uses: actions/upload-artifact@v4
         if: failure()

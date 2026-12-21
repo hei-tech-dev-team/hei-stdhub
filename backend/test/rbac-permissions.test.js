@@ -208,7 +208,7 @@ describe("RBAC — shared permission model (unit)", () => {
         can(null, "post:read", "post"),
         can(asUser("student"), "post:read", "post"),
         can(asUser("student"), "nope", "post"),
-        can(asUser("student"), "post:edit", "post", { ownerId: 2, userId: 1 }),
+        can(asUser("student"), "post:edit", "post", { ownerId: "2", userId: "1" }),
       ];
       for (const decision of decisions) expect(decision).to.be.a("boolean");
     });
@@ -219,7 +219,7 @@ describe("RBAC — shared permission model (unit)", () => {
       const owner = asUser("student", 7);
       for (const [action, resource] of OWNERSHIP_ACTIONS) {
         expect(
-          canOwn(owner, action, resource, { ownerId: 7, userId: 7 }),
+          canOwn(owner, action, resource, { ownerId: "7", userId: "7" }),
           `owner → ${action}:${resource}`,
         ).to.equal(true);
       }
@@ -231,12 +231,12 @@ describe("RBAC — shared permission model (unit)", () => {
         const user = asUser(role, 7);
         for (const [action, resource] of OWNERSHIP_ACTIONS) {
           expect(
-            canOwn(user, action, resource, { ownerId: 9, userId: 7 }),
+            canOwn(user, action, resource, { ownerId: "9", userId: "7" }),
             `${role} → ${action}:${resource} on user 9's content`,
           ).to.equal(false);
         }
       }
-      expect(canOwn(stranger, "post:edit", "post", { ownerId: 9, userId: 7 })).to.equal(false);
+      expect(canOwn(stranger, "post:edit", "post", { ownerId: "9", userId: "7" })).to.equal(false);
     });
 
     it("canOwn rejects missing or malformed ownership contexts", () => {
@@ -244,9 +244,10 @@ describe("RBAC — shared permission model (unit)", () => {
       expect(canOwn(user, "post:edit", "post", null)).to.equal(false);
       expect(canOwn(user, "post:edit", "post", undefined)).to.equal(false);
       expect(canOwn(user, "post:edit", "post", {})).to.equal(false);
-      expect(canOwn(user, "post:edit", "post", { ownerId: 7 })).to.equal(false);
-      expect(canOwn(user, "post:edit", "post", { userId: 7 })).to.equal(false);
-      expect(canOwn(user, "post:edit", "post", { ownerId: "7", userId: "7" })).to.equal(false);
+      expect(canOwn(user, "post:edit", "post", { ownerId: "7" })).to.equal(false);
+      expect(canOwn(user, "post:edit", "post", { userId: "7" })).to.equal(false);
+      // Ids are UUID strings: numbers are malformed.
+      expect(canOwn(user, "post:edit", "post", { ownerId: 7, userId: 7 })).to.equal(false);
     });
 
     it("can() gates ownership actions as soon as a context is supplied", () => {
@@ -258,14 +259,14 @@ describe("RBAC — shared permission model (unit)", () => {
       // Owner: allowed for every role.
       for (const role of ROLES) {
         expect(
-          can(asUser(role, 7), "post:edit", "post", { ownerId: 7, userId: 7 }),
+          can(asUser(role, 7), "post:edit", "post", { ownerId: "7", userId: "7" }),
           `${role} editing their own post`,
         ).to.equal(true);
       }
 
       // Not the owner: only admin / developer pass the ownership gate.
       for (const [action, resource] of OWNERSHIP_ACTIONS) {
-        const context = { ownerId: 9, userId: 7 };
+        const context = { ownerId: "9", userId: "7" };
         expect(can(student, action, resource, context), `student → ${action}`).to.equal(false);
         expect(can(teacher, action, resource, context), `teacher → ${action}`).to.equal(false);
         expect(can(asUser("bde", 7), action, resource, context), `bde → ${action}`).to.equal(false);
@@ -276,7 +277,7 @@ describe("RBAC — shared permission model (unit)", () => {
 
     it("treats a context without userId as a foreign ownership context", () => {
       const student = asUser("student", 7);
-      const context = { ownerId: 7 };
+      const context = { ownerId: "7" };
       expect(can(student, "post:delete", "post", context)).to.equal(false);
       expect(can(asUser("admin", 7), "post:delete", "post", context)).to.equal(true);
     });
@@ -290,15 +291,15 @@ describe("RBAC — shared permission model (unit)", () => {
     });
 
     it("still denies unknown roles and unknown actions with a context", () => {
-      const context = { ownerId: 7, userId: 7 };
+      const context = { ownerId: "7", userId: "7" };
       expect(can({ id: 7, role: "ghost" }, "post:edit", "post", context)).to.equal(false);
       expect(can(asUser("developer", 7), "post:rewrite", "post", context)).to.equal(false);
     });
   });
 
   describe("post-author comment moderation", () => {
-    const ownPost = { postAuthorId: 3, userId: 3 };
-    const foreignPost = { postAuthorId: 9, userId: 3 };
+    const ownPost = { postAuthorId: "3", userId: "3" };
+    const foreignPost = { postAuthorId: "9", userId: "3" };
 
     it("lets the author delete and hide comments on their own post", () => {
       const author = asUser("student", 3);
@@ -340,11 +341,11 @@ describe("RBAC — shared permission model (unit)", () => {
       expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", null)).to.equal(false);
       expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", undefined)).to.equal(false);
       expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", {})).to.equal(false);
-      expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", { postAuthorId: 3 })).to.equal(false);
-      expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", { userId: 3 })).to.equal(false);
+      expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", { postAuthorId: "3" })).to.equal(false);
+      expect(canModerateCommentOnOwnPost(author, "comment:delete", "comment", { userId: "3" })).to.equal(false);
       expect(
         canModerateCommentOnOwnPost(author, "comment:delete", "comment", {
-          postAuthorId: "3",
+          postAuthorId: 3,
           userId: 3,
         }),
       ).to.equal(false);

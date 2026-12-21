@@ -1,6 +1,7 @@
 const rateLimit = require("express-rate-limit");
 const { ipKeyGenerator } = rateLimit;
 const db = require("../db");
+const { lookup } = require("./crypto");
 
 /**
  * express-rate-limit store backed by Postgres (#136): counters survive
@@ -10,6 +11,11 @@ class PgStore {
   constructor(prefix) {
     this.prefix = `${prefix}:`;
     this.localKeys = false;
+  }
+
+  // Keys carry IPs, emails and account ids: only their keyed digest is stored.
+  key(key) {
+    return lookup(this.prefix + key);
   }
 
   init(options) {
@@ -24,17 +30,17 @@ class PgStore {
          hits = CASE WHEN rate_limits.reset_at <= NOW() THEN 1 ELSE rate_limits.hits + 1 END,
          reset_at = CASE WHEN rate_limits.reset_at <= NOW() THEN EXCLUDED.reset_at ELSE rate_limits.reset_at END
        RETURNING hits, reset_at`,
-      [this.prefix + key, this.windowMs],
+      [this.key(key), this.windowMs],
     );
     return { totalHits: rows[0].hits, resetTime: rows[0].reset_at };
   }
 
   async decrement(key) {
-    await db.query("UPDATE rate_limits SET hits = GREATEST(hits - 1, 0) WHERE key = $1", [this.prefix + key]);
+    await db.query("UPDATE rate_limits SET hits = GREATEST(hits - 1, 0) WHERE key = $1", [this.key(key)]);
   }
 
   async resetKey(key) {
-    await db.query("DELETE FROM rate_limits WHERE key = $1", [this.prefix + key]);
+    await db.query("DELETE FROM rate_limits WHERE key = $1", [this.key(key)]);
   }
 }
 

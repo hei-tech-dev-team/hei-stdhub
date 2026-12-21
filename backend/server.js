@@ -190,10 +190,7 @@ const MAX_ONLINE_USERS = parseInt(process.env.MAX_ONLINE_USERS || "5000", 10);
 
 const BDE_STATUSES = new Set(["recu", "accepte", "a_discuter", "refuse"]);
 const MAX_JUSTIFICATION_LENGTH = 1000;
-const toPositiveInt = (value) => {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : null;
-};
+const toId = (value) => (isUuid(value) ? value : null);
 
 // Per-socket flood protection: at most SOCKET_RATE_MAX events per window.
 const SOCKET_RATE_WINDOW_MS = 10 * 1000;
@@ -270,8 +267,8 @@ io.on("connection", (socket) => {
   // been removed on purpose (audit H5).
 
   socket.on("message:seen", (payload) => {
-    const messageId = toPositiveInt(payload?.messageId);
-    const senderId = toPositiveInt(payload?.senderId);
+    const messageId = toId(payload?.messageId);
+    const senderId = toId(payload?.senderId);
     if (!socket.userId || !messageId || !senderId) return;
     io.to(`user:${senderId}`).emit("message:seen", { messageId, readerId: socket.userId });
   });
@@ -282,7 +279,7 @@ io.on("connection", (socket) => {
       socket.to("global-chat").emit("typing:started", { userId: socket.userId, pseudo: socket.user.pseudo });
       return;
     }
-    const contactId = toPositiveInt(payload?.contactId);
+    const contactId = toId(payload?.contactId);
     if (!contactId) return;
     io.to(`user:${contactId}`).emit("typing:started", { userId: socket.userId, pseudo: socket.user.pseudo });
   });
@@ -293,7 +290,7 @@ io.on("connection", (socket) => {
       socket.to("global-chat").emit("typing:stopped", { userId: socket.userId });
       return;
     }
-    const contactId = toPositiveInt(payload?.contactId);
+    const contactId = toId(payload?.contactId);
     if (!contactId) return;
     io.to(`user:${contactId}`).emit("typing:stopped", { userId: socket.userId });
   });
@@ -311,7 +308,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("bde:drag-start", (payload) => {
-    const suggestionId = toPositiveInt(payload?.suggestionId);
+    const suggestionId = toId(payload?.suggestionId);
     if (!canBde("bde:kanban:update") || !suggestionId) return;
     socket.to("bde").emit("bde:drag-start", { suggestionId, bySocket: socket.id });
   });
@@ -328,7 +325,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("bde:update", (payload) => {
-    const id = toPositiveInt(payload?.id);
+    const id = toId(payload?.id);
     const statut = payload?.statut;
     const justification =
       typeof payload?.justification === "string"
@@ -350,107 +347,8 @@ io.on("connection", (socket) => {
 app.set("io", io);
 
 const { pool } = require("./db");
+const { isUuid } = require("./services/ids");
 
-(async () => {
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS password_reset_tokens (
-        id         SERIAL       PRIMARY KEY,
-        user_id    INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        token_hash VARCHAR(64)  NOT NULL UNIQUE,
-        expires_at TIMESTAMP    NOT NULL,
-        used_at    TIMESTAMP    NULL,
-        created_at TIMESTAMP    NOT NULL DEFAULT NOW()
-      )
-    `);
-  } catch (err) { console.error("Failed to create password_reset_tokens table:", err); }
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS user_security_questions (
-        id            SERIAL       PRIMARY KEY,
-        user_id       INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        question_key  VARCHAR(255) NOT NULL,
-        question_text TEXT         NULL,
-        answer_hash   VARCHAR(60)  NOT NULL,
-        created_at    TIMESTAMP    NOT NULL DEFAULT NOW(),
-        UNIQUE (user_id, question_key)
-      )
-    `);
-  } catch (err) { console.error("Failed to create user_security_questions table:", err); }
-
-  try {
-    await pool.query(`ALTER TABLE invitations DROP CONSTRAINT IF EXISTS invitations_role_check`);
-    await pool.query(`ALTER TABLE invitations ADD CONSTRAINT invitations_role_check CHECK (role IN ('student', 'teacher'))`);
-  } catch (_) {}
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS push_subscriptions (
-        id         SERIAL       PRIMARY KEY,
-        user_id    INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        endpoint   TEXT         NOT NULL,
-        auth_key   TEXT         NOT NULL,
-        p256dh_key TEXT         NOT NULL,
-        created_at TIMESTAMP    NOT NULL DEFAULT NOW(),
-        UNIQUE (user_id, endpoint)
-      )
-    `);
-  } catch (err) { console.error("Failed to create push_subscriptions table:", err); }
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS push_notifications (
-        id         SERIAL       PRIMARY KEY,
-        user_id    INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        type       VARCHAR(50)  NOT NULL,
-        title      VARCHAR(255) NOT NULL,
-        body       TEXT         NOT NULL DEFAULT '',
-        data       JSONB        NULL,
-        is_read    BOOLEAN      NOT NULL DEFAULT FALSE,
-        created_at TIMESTAMP    NOT NULL DEFAULT NOW()
-      )
-    `);
-  } catch (err) { console.error("Failed to create push_notifications table:", err); }
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS global_chat_read (
-        user_id            INTEGER   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        last_read_msg_id   INTEGER   NOT NULL DEFAULT 0,
-        updated_at         TIMESTAMP NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (user_id)
-      )
-    `);
-  } catch (err) { console.error("Failed to create global_chat_read table:", err); }
-
-
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS pings (
-        id           SERIAL       PRIMARY KEY,
-        sender_id    INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        receiver_id  INTEGER      NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        status       VARCHAR(20)  NOT NULL DEFAULT 'pending',
-        created_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
-        responded_at TIMESTAMP    NULL,
-        UNIQUE (sender_id, receiver_id)
-      )
-    `);
-  } catch (err) { console.error("Failed to create pings table:", err); }
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS chat_favorites (
-        user_id    INTEGER   NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        contact_id INTEGER   NOT NULL,
-        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-        PRIMARY KEY (user_id, contact_id)
-      )
-    `);
-  } catch (err) { console.error("Failed to create chat_favorites table:", err); }
-})();
 
 startMessagePurgeJob(io);
 startSessionCleanupJob();

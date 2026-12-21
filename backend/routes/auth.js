@@ -7,6 +7,7 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const { limiter } = require("../services/rateLimit");
 const { logAdminAction } = require("../services/auditLog");
 const db = require("../db");
+const { emailLookup, codeLookup, openRow, USER_FIELDS, sealUser } = require("../services/crypto");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const maxLength = require("../middleware/maxLength");
@@ -36,17 +37,6 @@ const {
   cookieOptions,
   clearCookieOptions,
 } = require("../config/auth");
-
-const SECURITY_QUESTIONS = [
-  { key: "prev_school", question: "Quel est le nom de votre établissement précédent ?" },
-  { key: "school_city", question: "Dans quelle ville se trouve votre école actuelle ?" },
-  { key: "fav_prof", question: "Quel est le nom de votre professeur préféré ?" },
-  { key: "fav_ue", question: "Quelle est votre matière/UE préférée ?" },
-  { key: "career_goal", question: "Quel est votre objectif de carrière ?" },
-  { key: "intern_company", question: "Dans quelle entreprise aimeriez-vous faire un stage ?" },
-  { key: "mentor_name", question: "Qui est votre modèle ou mentor professionnel ?" },
-  { key: "passion_hobby", question: "Quelle est votre passion en dehors des études ?" },
-];
 
 const capitalize = (str) =>
   str
@@ -126,7 +116,9 @@ const genericForgotPasswordResponse = {
   message: "Si un compte existe avec cet email, un lien de réinitialisation vous a été envoyé.",
 };
 
+const { uuidParams } = require("../services/ids");
 const router = express.Router();
+uuidParams(router, "id");
 
 // Same origins as CORS (#141): localhost only outside production.
 const ORIGIN_ALLOWLIST = [
@@ -202,12 +194,12 @@ const findLoginUser = async (identifier) => {
   const value = String(identifier || "").trim();
   if (!value) return null;
   const where = value.includes("@")
-    ? ["lower(email) = lower($1)", value]
+    ? ["email_lookup = $1", emailLookup(value)]
     : REF_FORMAT.test(value.toUpperCase())
       ? ["ref = $1", value.toUpperCase()]
       : ["lower(pseudo) = lower($1)", value];
   const { rows } = await db.query(`SELECT ${LOGIN_FIELDS} FROM users WHERE ${where[0]}`, [where[1]]);
-  return rows[0] || null;
+  return openRow(rows[0], USER_FIELDS) || null;
 };
 
 // Failed logins per account, whatever the IP or the identifier used: the key
@@ -242,8 +234,9 @@ const loginDelay = (used) =>
 // temps de réponse ne révèle pas l'existence du compte (anti-énumération).
 const DUMMY_HASH = "$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
-const hashResetToken = (token) =>
-  crypto.createHash("sha256").update(token).digest("hex");
+// Reset links and 6-character codes are stored as keyed digests: a database
+// dump is not enough to brute-force a short code offline.
+const hashResetToken = (token) => codeLookup(token);
 
 const resetPasswordLimiter = limiter({
   name: "reset-password",
@@ -310,7 +303,7 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
       // Le rôle effectif vient UNIQUEMENT du code, jamais du body client.
       const { rows } = await client.query(
         `SELECT * FROM invitations WHERE code = $1 FOR UPDATE`,
-        [String(inviteCode).toUpperCase()],
+        [codeLookup(inviteCode)],
       );
       const invite = rows[0];
       if (
@@ -391,7 +384,7 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
     }
 
     const existingEmail = await client.query(
-      "SELECT id FROM users WHERE email=$1", [emailLower],
+      "SELECT id FROM users WHERE email_lookup=$1", [emailLookup(emailLower)],
     );
     if (existingEmail.rows.length) {
       await client.query("ROLLBACK");
@@ -407,15 +400,17 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
     }
 
     const hash = await bcrypt.hash(temporaryPassword || password, 10);
+    const sealed = sealUser({ nom: capitalize(nom), prenom: capitalize(prenom), email: emailLower });
     const { rows } = await client.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, ues, must_change_password)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      `INSERT INTO users (ref, nom, prenom, email, email_lookup, pseudo, password, role, ues, must_change_password)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, first_login, token_version`,
       [
         refUpper,
-        capitalize(nom),
-        capitalize(prenom),
-        emailLower,
+        sealed.nom,
+        sealed.prenom,
+        sealed.email,
+        sealed.email_lookup,
         capitalize(pseudo),
         hash,
         role,
@@ -424,7 +419,7 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
       ],
     );
 
-    const newUser = rows[0];
+    const newUser = openRow(rows[0], USER_FIELDS);
 
     if (inviteCode) {
       // Consommation atomique dans la même transaction que l'INSERT user :
@@ -435,7 +430,7 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
         `UPDATE invitations
          SET use_count = use_count + 1, used_by = $1
          WHERE code = $2 AND use_count < max_uses AND expires_at > NOW()`,
-        [newUser.id, String(inviteCode).toUpperCase()],
+        [newUser.id, codeLookup(inviteCode)],
       );
       if (consumed.rowCount === 0) {
         await client.query("ROLLBACK");
@@ -650,13 +645,13 @@ router.post("/forgot-password/send-email", forgotPasswordLimiter, async (req, re
 
   try {
     const { rows } = await db.query(
-      "SELECT id, email, prenom, pseudo FROM users WHERE email=$1",
-      [email],
+      "SELECT id, email, prenom, pseudo FROM users WHERE email_lookup=$1",
+      [emailLookup(email)],
     );
 
     if (!rows.length) return res.json(genericForgotPasswordResponse);
 
-    const user = rows[0];
+    const user = openRow(rows[0], USER_FIELDS);
     const token = crypto.randomBytes(32).toString("hex");
     const tokenHash = hashResetToken(token);
 
@@ -666,7 +661,7 @@ router.post("/forgot-password/send-email", forgotPasswordLimiter, async (req, re
     );
 
     await db.query(
-      "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '5 minutes')",
+      "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, NOW() + INTERVAL '5 minutes')",
       [user.id, tokenHash],
     );
 
@@ -688,7 +683,7 @@ router.get("/user/:ref", auth, requirePermission("user:read", "user"), async (re
     );
     if (!rows.length)
       return res.status(404).json({ error: "Utilisateur introuvable." });
-    res.json(rows[0]);
+    res.json(openRow(rows[0], USER_FIELDS));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -710,14 +705,14 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
 
   try {
     const { rows } = await db.query(
-      "SELECT id, ref, prenom FROM users WHERE email=$1",
-      [email],
+      "SELECT id, ref, prenom FROM users WHERE email_lookup=$1",
+      [emailLookup(email)],
     );
 
     const generic = { message: "Si un compte existe, un code vous sera envoye." };
     if (!rows.length) return res.json(generic);
 
-    const user = rows[0];
+    const user = openRow(rows[0], USER_FIELDS);
     const code = generateResetCode();
     const codeHash = hashResetToken(code);
 
@@ -726,7 +721,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
       [user.id],
     );
     await db.query(
-      "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '10 minutes')",
+      "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, NOW() + INTERVAL '10 minutes')",
       [user.id, codeHash],
     );
 
@@ -772,8 +767,8 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
 
   try {
     const { rows: users } = await db.query(
-      "SELECT id FROM users WHERE email=$1",
-      [email.trim().toLowerCase()],
+      "SELECT id FROM users WHERE email_lookup=$1",
+      [emailLookup(email)],
     );
     // Unknown email and wrong code get the same answer (M-02).
     const userId = users[0]?.id ?? null;
@@ -781,7 +776,7 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
 
     const { rows: tokens } = await db.query(
       `SELECT id FROM password_reset_tokens
-       WHERE user_id=$1 AND token_hash=$2 AND used_at IS NULL AND expires_at > NOW()
+       WHERE user_id=$1 AND token=$2 AND used_at IS NULL AND expires_at > NOW()
        LIMIT 1`,
       [userId, codeHash],
     );
@@ -798,7 +793,7 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
     const resetTokenHash = hashResetToken(resetToken);
 
     await db.query(
-      "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '1 hour')",
+      "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, NOW() + INTERVAL '1 hour')",
       [userId, resetTokenHash],
     );
 
@@ -816,7 +811,7 @@ router.get("/reset-password/:token", async (req, res) => {
   try {
     const { rows } = await db.query(
       `SELECT id FROM password_reset_tokens
-       WHERE token_hash=$1 AND used_at IS NULL AND expires_at > NOW()
+       WHERE token=$1 AND used_at IS NULL AND expires_at > NOW()
        LIMIT 1`,
       [hashResetToken(token)],
     );
@@ -844,7 +839,7 @@ router.post("/reset-password", resetPasswordLimiter, maxLength({ token: 200, new
     const { rows } = await db.query(
       `SELECT prt.id, prt.user_id
        FROM password_reset_tokens prt
-       WHERE prt.token_hash=$1 AND prt.used_at IS NULL AND prt.expires_at > NOW()
+       WHERE prt.token=$1 AND prt.used_at IS NULL AND prt.expires_at > NOW()
        LIMIT 1`,
       [tokenHash],
     );
@@ -908,7 +903,7 @@ router.get("/me", auth, requirePermission("user:read", "user"), async (req, res)
       [req.user.id],
     );
     if (!rows.length) return res.status(404).json({ error: "Introuvable." });
-    res.json(rows[0]);
+    res.json(openRow(rows[0], USER_FIELDS));
   } catch (err) {
     console.error("ERREUR /auth/me:", err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -920,8 +915,8 @@ router.post("/verify-invite", async (req, res) => {
   if (!code) return res.status(400).json({ error: "Code requis." });
   try {
     const { rows } = await db.query(
-      `SELECT * FROM invitations WHERE code=$1 AND use_count < max_uses AND expires_at > NOW()`,
-      [code.toUpperCase()],
+      `SELECT role FROM invitations WHERE code=$1 AND use_count < max_uses AND expires_at > NOW()`,
+      [codeLookup(code)],
     );
     if (!rows.length)
       return res.status(400).json({ error: "Code invalide ou expiré." });
@@ -948,7 +943,7 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength
       [pseudo.trim(), req.user.id],
     );
     invalidateUserCache(req.user.id);
-    res.json(rows[0]);
+    res.json(openRow(rows[0], USER_FIELDS));
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
   }
@@ -982,7 +977,7 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), maxLengt
          RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, token_version`,
         [hash, req.user.id],
       );
-      user = updated[0];
+      user = openRow(updated[0], USER_FIELDS);
       await revokeUserSessions(user.id, "password_change", {
         client,
         bumpVersion: false,
@@ -1045,7 +1040,7 @@ router.patch("/avatar", auth, requirePermission("user:edit", "user"), (req, res)
         [avatarUrl, req.user.id],
       );
       invalidateUserCache(req.user.id);
-      res.json(rows[0]);
+      res.json(openRow(rows[0], USER_FIELDS));
     } catch (err) {
       console.error("Avatar save error:", err?.message || err);
       res.status(500).json({ error: "Erreur serveur." });

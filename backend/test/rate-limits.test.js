@@ -2,6 +2,8 @@ const chai = require("chai");
 const express = require("express");
 const request = require("supertest");
 const app = require("../server");
+const { SEED_IDS } = require("./helpers/ids");
+const { lookup } = require("../services/crypto");
 const db = require("../db");
 const { limiter, PgStore } = require("../services/rateLimit");
 
@@ -21,8 +23,11 @@ describe("RATE LIMITS — shared Postgres store (#136)", () => {
     await sleep(250);
     expect((await store.increment(key)).totalHits).to.equal(1);
     await store.resetKey(key);
-    const { rows } = await db.query("SELECT 1 FROM rate_limits WHERE key = $1", [`test-store:${key}`]);
+    const { rows } = await db.query("SELECT 1 FROM rate_limits WHERE key = $1", [lookup(`test-store:${key}`)]);
     expect(rows).to.have.length(0);
+    // Keys carry IPs and identifiers: only their digest is stored.
+    const { rows: plain } = await db.query("SELECT 1 FROM rate_limits WHERE key LIKE 'test-store:%'");
+    expect(plain).to.have.length(0);
   });
 
   it("shares one budget between two instances of the same limiter", async () => {
@@ -60,7 +65,7 @@ describe("RATE LIMITS — shared Postgres store (#136)", () => {
   it("limits direct messages per account, apart from the global chat budget", async () => {
     const login = await request(app).post("/api/auth/login").send({ ref: "STD25001", password: "password" });
     const send = (body) => request(app).post("/api/messages").set("Authorization", `Bearer ${login.body.token}`).send(body);
-    const direct = await send({ receiver_id: 3, content: "salut" });
+    const direct = await send({ receiver_id: SEED_IDS.teacher, content: "salut" });
     expect(direct.status).to.equal(201);
     expect(direct.headers["ratelimit-limit"]).to.equal("60");
     const global = await send({ is_global: true, content: "salut tout le monde" });

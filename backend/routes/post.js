@@ -5,7 +5,9 @@ const auth = require("../middleware/auth");
 const storage = require("../services/storage");
 const { sendPushToAll } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
+const { isUuid: isValidId, uuidParams } = require("../services/ids");
 const router = express.Router();
+uuidParams(router, "id");
 
 // One account cannot flood the feed (every post is pushed to everyone).
 const postLimiter = limiter({
@@ -20,7 +22,6 @@ const ALLOWED_REACTIONS = ["like", "haha", "dislike", "sad"];
 const MAX_TITLE = 150;
 const MAX_CONTENT = 5000;
 
-const isValidId = (id) => Number.isInteger(Number(id)) && Number(id) > 0;
 const escapeLike = (s) => s.replace(/[\\%_]/g, "\\$&");
 
 const getClient = () => (db.pool || db).connect();
@@ -107,7 +108,7 @@ router.get("/", auth, requirePermission("post:read", "post"), async (req, res) =
     try {
         const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 50);
         const rawCursorDate = req.query.cursor_created_at;
-        const cursorId = req.query.cursor_id ? parseInt(req.query.cursor_id, 10) : null;
+        const cursorId = isValidId(req.query.cursor_id) ? req.query.cursor_id : null;
         const type = req.query.type;
         const q = String(req.query.q || "").trim().slice(0, 100);
 

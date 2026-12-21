@@ -4,7 +4,9 @@ const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const maxLength = require("../middleware/maxLength");
 
+const { uuidParams } = require("../services/ids");
 const router = express.Router();
+uuidParams(router, "id");
 
 // GET all custom UEs (members only)
 router.get("/", auth, requirePermission("customUe:read", "customUe"), async (req, res) => {

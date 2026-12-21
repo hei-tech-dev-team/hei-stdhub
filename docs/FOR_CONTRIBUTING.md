@@ -110,7 +110,7 @@ Every PR runs these workflows; all must be green before merging:
 
 - **Conventions** (`conventions.yml`): branch name, Conventional Commits PR title, linked issue.
 - **CI** (`ci.yml`):
-  - backend: PostgreSQL 16 service seeded with `backend/db/schema.sql` + `backend/db/seed.dev.sql` (test-only accounts, never production), ephemeral `JWT_SECRET`/VAPID keys generated per run, lint and typecheck when configured, `npm test`;
+  - backend: PostgreSQL 18 service seeded with `backend/db/schema.sql` + `node backend/db/seed.dev.js` (test-only accounts, never production), ephemeral `JWT_SECRET`/`DATA_KEY`/VAPID keys generated per run, lint and typecheck when configured, `npm test`;
   - frontend: lint, typecheck when `tsconfig.json` exists, tests, build;
   - e2e: Playwright, enabled automatically once `e2e/playwright.config.*` exists.
 - **Security** (`security.yml`): gitleaks secret scan, a check that no `.env*` file is tracked, and `npm audit --omit=dev --audit-level=high`.
@@ -119,9 +119,9 @@ Every PR runs these workflows; all must be green before merging:
 `keep-alive.yml` is a scheduled health ping, unrelated to PRs.
 
 ### Run tests locally (backend)
-1. Create a test database, e.g. `createdb hei_stdhub_test`
-2. Seed it: `psql "postgres://.../hei_stdhub_test" -f backend/db/schema.sql` then `-f backend/db/seed.dev.sql`
-3. Create a root-level `.env` (the backend loads `../.env`) with `DATABASE_URL` pointing to it, `JWT_SECRET`, `CLIENT_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `NODE_ENV=test`
+1. Create a PostgreSQL **18** test database (the schema uses `uuidv7()`), e.g. `createdb hei_stdhub_test`
+2. Create a root-level `.env` (the backend loads `../.env`) with `DATABASE_URL` pointing to it, `JWT_SECRET`, `DATA_KEY` (`openssl rand -base64 32`), `CLIENT_URL`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `NODE_ENV=test`
+3. Seed it: `psql "postgres://.../hei_stdhub_test" -f backend/db/schema.sql` then `node backend/db/seed.dev.js` (it encrypts with `DATA_KEY`)
 4. `cd backend && npm test`
 
 ### Run checks locally (frontend)
@@ -191,10 +191,13 @@ Then in `App.jsx`:
 
 ## Database Migrations
 
-- Create new migration file in `database/` with descriptive name
-- Use `IF NOT EXISTS` / `IF EXISTS` for idempotency
-- Run against dev database before committing
-- Document in FOR_DEV.md
+- `backend/db/schema.sql` is the only description of the schema: change it in the PR
+  (the server never creates tables at startup)
+- Once production holds data, also ship an idempotent `database/migration_<feature>.sql`
+  (`IF NOT EXISTS` / `IF EXISTS`) and say in the PR when to run it
+- Ids are `UUID DEFAULT uuidv7()`; personal or private text is encrypted
+  (`services/crypto.js`), never searched with `LIKE` in SQL
+- Column names say what the data is, never how it is stored: `password`, not `password_hash`
 
 ```sql
 -- migration_add_feature.sql

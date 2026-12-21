@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { SEED_IDS } = require("./helpers/ids");
 
 const { expect } = chai;
 
@@ -34,7 +35,7 @@ describe("MESSAGES — reactions, deletions and registrations stay in their audi
     const res = await request(app)
       .post("/api/messages")
       .set("Authorization", `Bearer ${adminToken}`)
-      .send({ content: "conversation privee #137", receiver_id: 4, is_global: false });
+      .send({ content: "conversation privee #137", receiver_id: SEED_IDS.developer, is_global: false });
     privateId = res.body.id;
     realIo = app.get("io");
   });
@@ -63,7 +64,7 @@ describe("MESSAGES — reactions, deletions and registrations stay in their audi
     expect(res.status).to.equal(200);
     expect(io.calls).to.have.length(1);
     expect(io.calls[0].event).to.equal("message:reaction");
-    expect(io.calls[0].rooms).to.have.members(["user:1", "user:4"]);
+    expect(io.calls[0].rooms).to.have.members([`user:${SEED_IDS.admin}`, `user:${SEED_IDS.developer}`]);
   });
 
   it("sends a global reaction to the global chat room, not to every socket", async () => {
@@ -89,7 +90,7 @@ describe("MESSAGES — reactions, deletions and registrations stay in their audi
     expect(res.status).to.equal(200);
     expect(io.calls).to.have.length(1);
     expect(io.calls[0].event).to.equal("message:deleted");
-    expect(io.calls[0].rooms).to.have.members(["user:1", "user:4"]);
+    expect(io.calls[0].rooms).to.have.members([`user:${SEED_IDS.admin}`, `user:${SEED_IDS.developer}`]);
   });
 
   it("sends user:registered (email, full name) only to the admin room", async () => {

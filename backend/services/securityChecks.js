@@ -1,7 +1,7 @@
 const bcrypt = require("bcryptjs");
 const db = require("../db");
 
-// Hash shipped in backend/db/seed.dev.sql (password "password"). It is public:
+// Hash used by backend/db/seed.dev.js (password "password"). It is public:
 // any account still using it can be taken over by anyone who has read the repo.
 const SEED_PASSWORD_HASH =
   "$2b$10$gjbcSWvJAI698s1zi3ZVxOrvjzbkaAqZIK8jEkDSf6ixszON.EWji";

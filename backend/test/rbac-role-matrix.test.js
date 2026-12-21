@@ -6,6 +6,8 @@ const app = require("../server");
 const db = require("../db");
 const { collectRoutes } = require("./helpers/appRoutes");
 const { can } = require("../../shared/permissions");
+const { insertUser } = require("../db/seed.dev");
+const { decrypt, emailLookup } = require("../services/crypto");
 
 const { expect } = chai;
 
@@ -41,7 +43,7 @@ const GUARD_ONLY_ROUTES = new Set([
 // Placeholder for path parameters: no resource with this id exists, so the
 // handlers answer 400/404 instead of reading or writing real data.
 const PARAM_PATTERN = /:[A-Za-z0-9_]+/g;
-const MISSING_ID = "99999999";
+const MISSING_ID = "01940000-0000-7000-8000-00000000ffff";
 
 // Cookie + CSRF authenticated: a Bearer token is ignored and, without the
 // refresh cookie, every caller gets 401. Full flow in session.test.js.
@@ -133,10 +135,11 @@ describe("RBAC — route × role authorization matrix", function () {
     const pseudos = FIXTURES.map((f) => f.pseudo);
     const emails = FIXTURES.map((f) => f.email);
 
-    const { rows: existing } = await db.query(
-      "SELECT ref, nom FROM users WHERE ref = ANY($1) OR pseudo = ANY($2) OR email = ANY($3)",
-      [refs, pseudos, emails],
+    const { rows: found } = await db.query(
+      "SELECT ref, nom FROM users WHERE ref = ANY($1) OR pseudo = ANY($2) OR email_lookup = ANY($3)",
+      [refs, pseudos, emails.map(emailLookup)],
     );
+    const existing = found.map((row) => ({ ...row, nom: decrypt(row.nom) }));
     const foreign = existing.filter((row) => row.nom !== FIXTURE_NOM);
     if (foreign.length > 0) {
       throw new Error(
@@ -145,44 +148,20 @@ describe("RBAC — route × role authorization matrix", function () {
           .join(", ")}`,
       );
     }
-    // Remove leftovers of an interrupted previous run.
-    await db.query("DELETE FROM users WHERE nom = $1 AND ref = ANY($2)", [
-      FIXTURE_NOM,
-      refs,
-    ]);
-
-    // `level` is not part of db/schema.sql (the CI baseline) but still exists
-    // on databases that ran the level migrations: detect it instead of
-    // assuming, otherwise the INSERT fails on CI.
-    const { rows: levelColumns } = await db.query(
-      "SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'level'",
-    );
-    const hasLevelColumn = levelColumns.length > 0;
+    // Remove leftovers of an interrupted previous run (all checked as ours above).
+    await db.query("DELETE FROM users WHERE ref = ANY($1)", [refs]);
 
     const hash = await bcrypt.hash(PASSWORD, 10);
     for (const fixture of FIXTURES) {
-      const columns = ["ref", "nom", "prenom", "email", "pseudo", "password", "role", "first_login"];
-      const values = [
-        fixture.ref,
-        FIXTURE_NOM,
-        "Matrix",
-        fixture.email,
-        fixture.pseudo,
-        hash,
-        fixture.role,
-        false,
-      ];
-      if (hasLevelColumn) {
-        // chk_student_level: students and bde must carry a level, every other
-        // role must leave it NULL.
-        columns.push("level");
-        values.push(["student", "bde"].includes(fixture.role) ? "L1" : null);
-      }
-      const placeholders = values.map((_, i) => `$${i + 1}`).join(", ");
-      await db.query(
-        `INSERT INTO users (${columns.join(", ")}) VALUES (${placeholders})`,
-        values,
-      );
+      await insertUser(db, {
+        ref: fixture.ref,
+        nom: FIXTURE_NOM,
+        prenom: "Matrix",
+        email: fixture.email,
+        pseudo: fixture.pseudo,
+        password: hash,
+        role: fixture.role,
+      });
     }
 
     for (const fixture of FIXTURES) {
@@ -199,10 +178,7 @@ describe("RBAC — route × role authorization matrix", function () {
   });
 
   after(async () => {
-    await db.query("DELETE FROM users WHERE nom = $1 AND ref = ANY($2)", [
-      FIXTURE_NOM,
-      FIXTURES.map((f) => f.ref),
-    ]);
+    await db.query("DELETE FROM users WHERE ref = ANY($1)", [FIXTURES.map((f) => f.ref)]);
     tokens.clear();
   });
 

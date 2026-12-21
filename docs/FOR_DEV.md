@@ -39,7 +39,7 @@ Full-stack web platform for **HEI Madagascar** (school). Students browse course 
 - Frontend: Mocha + Chai
 
 ### Deployment
-- Frontend: Vercel (SPA rewrites and security headers in frontend/vercel.mjs)
+- Frontend: Vercel (SPA rewrites and security headers in frontend/vercel.json)
 - Backend: Render (keep-alive ping via start.sh)
 
 ---
@@ -69,8 +69,8 @@ hei-stdhub-v2/
 │   ├── .mocharc.json
 │   ├── db/
 │   │   ├── index.js                     # PostgreSQL pool
-│   │   ├── schema.sql                   # Full database schema (drops tables first)
-│   │   └── seed.dev.sql                 # Local/CI test accounts — never production
+│   │   ├── schema.sql                   # The whole schema, PostgreSQL 18 (drops everything first)
+│   │   └── seed.dev.js                  # Local/CI test accounts — never production
 │   ├── config/
 │   │   └── auth.js                      # Token TTLs, cookie options, issuer/audience, session limits
 │   ├── middleware/
@@ -97,7 +97,7 @@ hei-stdhub-v2/
 │   ├── package.json
 │   ├── vite.config.js
 │   ├── tailwind.config.js
-│   ├── vercel.mjs
+│   ├── vercel.json
 │   ├── postcss.config.js
 │   ├── eslint.config.js
 │   ├── index.html
@@ -132,21 +132,6 @@ hei-stdhub-v2/
 │           ├── archives/                # ArchiveGrid, ArchiveCard
 │           ├── td/                      # StudentUpload, TeacherInbox
 │           └── ui/                      # Avatar, Badge, OnboardingModal, GlassDomeLogo, etc.
-└── database/
-    ├── migration_invitations.sql
-    ├── migration_first_login.sql
-    ├── migration_student_email_suffix.sql
-    ├── migration_multi_use_invitations.sql
-    ├── migration_alumni_support.sql
-    ├── migration_chat_seen_pseudo_unique.sql
-    ├── migration_scale_500.sql
-    ├── migration_chat_emoji_transfer_answer.sql
-    ├── migration_groupe_column.sql
-    ├── migration_developer_role.sql
-    ├── migration_refactor_td_exams.sql
-    ├── migration_remove_alumni.sql
-    ├── migration_remove_levels.sql
-    └── migration_remove_groupe.sql
 ```
 
 ---
@@ -181,11 +166,10 @@ hei-stdhub-v2/
 WEB1, WEB2, WEB3, PROG1, PROG2-POO, PROG2-API, PROG3, PROG4, PROG5, SYS1, SYS2, SYS3, DONNEES1, DONNEES2, THEORIE1-P1, THEORIE1-P2, MGT2, IA1, MOB1, SECU1, SECU2
 
 ### Groups (`groupe`)
-- Removed: the `groupe` column and the group letter input are gone
-  (migration_remove_groupe.sql).
+- Removed: the `groupe` column and the group letter input are gone.
 
 ### Seed Data (local/CI only)
-- `backend/db/seed.dev.sql` creates test accounts (`ADMIN001`, `STD25001`, `PROF001`, `DEV001`) for local development and the test suite. **Never apply it to production.**
+- `node backend/db/seed.dev.js` creates test accounts (`ADMIN001`, `STD25001`, `PROF001`, `DEV001`) with fixed UUIDs for local development and the test suite. **Never run it against production.**
 - Invitation codes are generated from the admin panel (student/teacher only, 7-day expiry)
 
 ---
@@ -275,7 +259,7 @@ cd backend && npm install && npm run dev
 # Frontend (port 5173)
 cd frontend && npm install && npm run dev
 
-# Database (local): run schema.sql, then seed.dev.sql, then migrations in order
+# Database (local, PostgreSQL 18): psql -f backend/db/schema.sql, then node backend/db/seed.dev.js
 ```
 
 ### Production
