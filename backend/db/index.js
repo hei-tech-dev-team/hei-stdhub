@@ -19,10 +19,11 @@ const makePool = () => {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
   };
+  // Neon: TLS with certificate verification (H-10, #144), SCRAM channel
+  // binding when the URL asks for it. Local databases use no sslmode.
   const sslmode = parsed.searchParams.get("sslmode");
-  if (sslmode || params.host.includes("supabase") || params.host.includes("pooler")) {
-    params.ssl = { rejectUnauthorized: false };
-  }
+  if (sslmode && sslmode !== "disable") params.ssl = { rejectUnauthorized: true };
+  if (parsed.searchParams.get("channel_binding") === "require") params.enableChannelBinding = true;
   return new Pool(params);
 };
 

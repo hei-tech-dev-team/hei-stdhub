@@ -145,8 +145,8 @@ a simple race between tabs would revoke the session.
 | `PATCH` | `/api/auth/avatar` | Bearer | No | Updates the avatar and invalidates the user cache. |
 
 `/api/auth/refresh` and `/api/auth/logout` also check `Origin` when the header
-is present. The allowed origins are `CLIENT_URL`, `http://localhost:5173`,
-`http://localhost:3000`, and `https://hei-stdhub.vercel.app`.
+is present. The allowed origins are the CORS ones: `CLIENT_URL`, `CORS_ORIGINS`,
+and `http://localhost:5173` / `http://localhost:3000` outside production.
 
 ## Database
 
@@ -205,12 +205,12 @@ This option is the current configuration.
    `frontend/api/auth/[...path].js` is deployed as a serverless function.
 2. Vercel variables:
    - `API_URL`: public URL of Render, for example
-     `https://hei-stdhub-api.onrender.com`.
+     `https://stdhub.onrender.com`.
    - `AUTH_PROXY_SECRET`: long random value, identical to the one on Render.
    - `VITE_API_URL`: public URL of Render for direct calls and Socket.IO.
 3. Render variables:
    - `CLIENT_URL`: exact Vercel URL, for example
-     `https://hei-stdhub.vercel.app`.
+     `https://stdhub.vercel.app`.
    - `AUTH_PROXY_SECRET`: same value as on Vercel.
    - `JWT_ISSUER` and `JWT_AUDIENCE` if you want values other than the
      defaults.

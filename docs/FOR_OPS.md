@@ -8,7 +8,7 @@ Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
       │ /api/auth/* via Vercel proxy    │
       └────────────────────────────────┘
                                         │
-                                   PostgreSQL (Supabase, migrating to Neon — #144)
+                                   PostgreSQL (Neon, Frankfurt — #144)
                                         │
                                    Cloudinary (file storage)
 ```
@@ -16,7 +16,7 @@ Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
 - **Frontend**: Vercel, SPA rewrite all routes to `/index.html`
 - **Auth proxy**: Vercel function `frontend/api/auth/[...path].js`, same-origin `/api/auth/*` → Render
 - **Backend**: Render (free tier sleeps after inactivity, keep-alive ping via start.sh)
-- **Database**: Supabase PostgreSQL (Neon migration tracked in #144)
+- **Database**: Neon PostgreSQL (`aws-eu-central-1`). The app uses the pooled URL (`-pooler` host); schema work uses the direct URL
 - **File Storage**: Cloudinary (avatars, chat files)
 - **Push Notifications**: Web Push API (VAPID keys from the host environment in production — see `SECRET_ROTATION.md`)
 
@@ -103,34 +103,36 @@ For a local override, use `frontend/.env.local` (ignored by git).
 > the migrations in `database/`, and the first admin account is created by hand with
 > a strong, unique password.
 
-### 1. Database
+### 1. Database (Neon)
+
+Neon gives two connection strings for the same database (Console → Connect, or
+`neon connection-string --project-id <id> [--pooled true]`):
+
+- **Pooled** (`-pooler` in the host): the app's `DATABASE_URL` on Render.
+- **Direct** (no `-pooler`): schema changes, `pg_dump` / `pg_restore`.
+
+Keep `sslmode=require&channel_binding=require` in both. The backend turns
+`sslmode` into TLS **with certificate verification** and enables SCRAM channel
+binding (`backend/db/index.js`).
 
 ```bash
-# Create a PostgreSQL database (local or Supabase)
-# Fresh, EMPTY database only — schema.sql drops every table first:
-psql "$DATABASE_URL" -f backend/db/schema.sql
+# Fresh, EMPTY database only — schema.sql drops every table first.
+# It describes the full current schema; the runtime (ensureIndexes) adds the rest
+# idempotently at startup.
+psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
 # Local/CI only (never production) — test accounts with password "password":
 # psql "$DATABASE_URL" -f backend/db/seed.dev.sql
 
-# Apply migrations in order:
-psql "$DATABASE_URL" -f database/migration_invitations.sql
-psql "$DATABASE_URL" -f database/migration_first_login.sql
-psql "$DATABASE_URL" -f database/migration_student_email_suffix.sql
-psql "$DATABASE_URL" -f database/migration_multi_use_invitations.sql
-psql "$DATABASE_URL" -f database/migration_alumni_support.sql
-psql "$DATABASE_URL" -f database/migration_chat_seen_pseudo_unique.sql
-psql "$DATABASE_URL" -f database/migration_scale_500.sql
-psql "$DATABASE_URL" -f database/migration_token_version.sql
-psql "$DATABASE_URL" -f database/migration_sessions.sql
-psql "$DATABASE_URL" -f database/migration_chat_emoji_transfer_answer.sql
-psql "$DATABASE_URL" -f database/migration_groupe_column.sql
-psql "$DATABASE_URL" -f database/migration_admin_audit_log.sql
-psql "$DATABASE_URL" -f database/migration_developer_role.sql
-psql "$DATABASE_URL" -f database/migration_refactor_td_exams.sql
-psql "$DATABASE_URL" -f database/migration_remove_alumni.sql
-psql "$DATABASE_URL" -f database/migration_remove_levels.sql
-psql "$DATABASE_URL" -f database/migration_remove_groupe.sql
+# First admin account (password read from stdin, never in shell history):
+cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" npm run create-admin
 ```
+
+The files in `database/migration_*.sql` only upgrade a database created before
+the schema they describe; a fresh Neon database does not need them.
+
+Neon Free scales the compute to zero when idle: the keep-alive ping hits
+`/api/health`, which never touches the database, so it does not keep the
+compute awake.
 
 ### 2. Backend
 
@@ -215,7 +217,7 @@ curl https://your-backend.com/api/health
 cd backend && npm start 2>&1
 
 # PostgreSQL logs
-# Check your Supabase dashboard or local PostgreSQL logs
+# Neon Console → Monitoring, or `neon inspect db <check>` (local: PostgreSQL logs)
 ```
 
 ### Keep-Alive
@@ -296,7 +298,7 @@ still has its old value — rotate it, do not bypass the guard.
 ## Security Checklist
 
 - [ ] `JWT_SECRET` is a strong random value of at least 32 bytes, stored in Render
-- [ ] `DATABASE_URL` uses SSL (required by Supabase/Neon)
+- [ ] `DATABASE_URL` is the Neon **pooled** URL with `sslmode=require` (TLS verified by the backend)
 - [ ] CORS `origin` is restricted in production
 - [ ] Rate limiting enabled on auth routes
 - [ ] Passwords are bcrypt hashed (salt rounds: 10)

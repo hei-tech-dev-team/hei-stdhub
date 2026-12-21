@@ -1,0 +1,39 @@
+# Render Blueprint for the API (https://stdhub.onrender.com).
+# Secrets are `sync: false`: Render asks for them when the Blueprint is created
+# and never reads them from this file.
+services:
+  - type: web
+    name: stdhub
+    runtime: node
+    region: frankfurt # same region as the Neon database (aws-eu-central-1)
+    plan: free
+    branch: main
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: CLIENT_URL
+        value: https://stdhub.vercel.app
+      - key: PUBLIC_API_URL
+        value: https://stdhub.onrender.com
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL # Neon pooled URL (host with -pooler)
+        sync: false
+      - key: AUTH_PROXY_SECRET # same value as on Vercel
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
