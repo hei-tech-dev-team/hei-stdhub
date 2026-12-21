@@ -346,7 +346,7 @@ describe("AUTH — PATCH /avatar", () => {
 describe("AUTH — PATCH /profile", () => {
   itWithToken("returns 409 on duplicate pseudo", async () => {
     const { rows } = await (require("../db")).query(
-      "SELECT pseudo FROM users WHERE id != 1 LIMIT 1",
+      "SELECT pseudo FROM users WHERE ref != 'ADMIN001' LIMIT 1",
     );
     if (!rows.length) return;
     const existingPseudo = rows[0].pseudo;
@@ -508,12 +508,12 @@ describe("AUTH — Forgot/Reset Password", () => {
       const email = "hei.reset.97555@gmail.com";
       await db.query("DELETE FROM users WHERE ref=$1", [ref]);
       const initialHash = await bcrypt.hash("password", 4);
-      const { rows: created } = await db.query(
-        `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, first_login)
-         VALUES ($1, 'Reset', 'Flow', $2, 'reset_97555', $3, 'student', FALSE)
-         RETURNING id, token_version`,
-        [ref, email, initialHash],
-      );
+      const { insertUser } = require("../db/seed.dev");
+      const id = await insertUser(db, {
+        ref, nom: "Reset", prenom: "Flow", email, pseudo: "reset_97555",
+        password: initialHash, role: "student",
+      });
+      const { rows: created } = await db.query("SELECT id, token_version FROM users WHERE id=$1", [id]);
       const user = created[0];
 
       const sendRes = await agent
@@ -531,9 +531,9 @@ describe("AUTH — Forgot/Reset Password", () => {
       expect(rows.length).to.be.greaterThan(0);
 
       const freshToken = crypto.randomBytes(32).toString("hex");
-      const tokenHash = crypto.createHash("sha256").update(freshToken).digest("hex");
+      const tokenHash = require("../services/crypto").codeLookup(freshToken);
       await db.query(
-        "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, NOW() + INTERVAL '5 minutes')",
+        "INSERT INTO password_reset_tokens (user_id, token, expires_at) VALUES ($1, $2, NOW() + INTERVAL '5 minutes')",
         [user.id, tokenHash],
       );
 

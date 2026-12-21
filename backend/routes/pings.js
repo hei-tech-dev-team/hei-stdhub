@@ -3,7 +3,9 @@ const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 
+const { uuidParams } = require("../services/ids");
 const router = express.Router();
+uuidParams(router, "id");
 
 // Send a ping to another user
 router.post("/", auth, requirePermission("ping:send", "ping"), async (req, res) => {

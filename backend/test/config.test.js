@@ -7,6 +7,7 @@ const valid = {
   CLIENT_URL: "http://localhost:5173",
   VAPID_PUBLIC_KEY: "pub",
   VAPID_PRIVATE_KEY: "priv",
+  DATA_KEY: Buffer.alloc(32, 7).toString("base64"),
 };
 
 describe("CONFIG — startup validation (#189)", () => {
@@ -16,7 +17,7 @@ describe("CONFIG — startup validation (#189)", () => {
 
   it("reports every missing or blank required variable", () => {
     const errors = validateConfig({ CLIENT_URL: "  " });
-    for (const k of ["DATABASE_URL", "JWT_SECRET", "CLIENT_URL", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"])
+    for (const k of ["DATABASE_URL", "JWT_SECRET", "CLIENT_URL", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "DATA_KEY"])
       expect(errors).to.include(`${k} is required`);
   });
 
@@ -24,6 +25,10 @@ describe("CONFIG — startup validation (#189)", () => {
     const weak = { ...valid, JWT_SECRET: "replace-with-32-random-bytes" };
     expect(validateConfig({ ...weak, NODE_ENV: "production" })).to.have.length(1);
     expect(validateConfig({ ...weak, NODE_ENV: "development" })).to.deep.equal([]);
+  });
+
+  it("refuses a DATA_KEY that is not 32 bytes", () => {
+    expect(validateConfig({ ...valid, DATA_KEY: Buffer.alloc(16).toString("base64") })).to.have.length(1);
   });
 
   it("refuses a DATABASE_URL that is not a postgres URL", () => {

@@ -95,13 +95,17 @@ For a local override, use `frontend/.env.local` (ignored by git).
 
 ## Setup Guide
 
-> ⚠️ **Never run `backend/db/seed.dev.sql` against production, and never run
+> ⚠️ **Never run `backend/db/seed.dev.js` against production, and never run
 > `backend/db/schema.sql` against a database that holds data.**
-> `schema.sql` starts with `DROP TABLE ... CASCADE` (full data loss) and `seed.dev.sql`
+> `schema.sql` starts with `DROP SCHEMA public CASCADE` (full data loss) and `seed.dev.js`
 > creates well-known accounts with the password `password`, including the hidden
-> `DEV001` developer superuser. An existing production database is only evolved with
-> the migrations in `database/`, and the first admin account is created by hand with
+> `DEV001` developer superuser. The first admin account is created by hand with
 > a strong, unique password.
+
+> 🔑 **`DATA_KEY` encrypts personal data** (names, emails, messages, suggestions,
+> tickets, push subscriptions, session IPs). Generate it once
+> (`openssl rand -base64 32`), store it in Render **and** in a password manager.
+> Losing or changing it makes that data unreadable; there is no rotation yet.
 
 ### 1. Database (Neon)
 
@@ -117,18 +121,16 @@ binding (`backend/db/index.js`).
 
 ```bash
 # Fresh, EMPTY database only — schema.sql drops every table first.
-# It describes the full current schema; the runtime (ensureIndexes) adds the rest
-# idempotently at startup.
+# Needs PostgreSQL 18 (uuidv7). It is the whole schema: the server creates nothing.
 psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
 # Local/CI only (never production) — test accounts with password "password":
-# psql "$DATABASE_URL" -f backend/db/seed.dev.sql
+# node backend/db/seed.dev.js
 
-# First admin account (password read from stdin, never in shell history):
-cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" npm run create-admin
+# First admin account (password read from stdin, never in shell history).
+# DATA_KEY must be the production one, or the account's email cannot be read.
+cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run create-admin
 ```
 
-The files in `database/migration_*.sql` only upgrade a database created before
-the schema they describe; a fresh Neon database does not need them.
 
 Neon Free scales the compute to zero when idle: the keep-alive ping hits
 `/api/health`, which never touches the database, so it does not keep the
@@ -307,9 +309,9 @@ still has its old value — rotate it, do not bypass the guard.
 - [ ] XSS: chat messages sanitized client-side with DOMPurify
 - [ ] Access token expires in 15 minutes and is kept in memory
 - [ ] Refresh cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`
-- [ ] `migration_sessions.sql` applied before deploying the session code
+- [ ] `DATA_KEY` set on Render and backed up outside it
 - [ ] `AUTH_PROXY_SECRET` matches between Vercel and Render
-- [ ] Password reset tokens: SHA-256, 1-hour expiry, single-use
+- [ ] Password reset tokens: keyed HMAC (`DATA_KEY`), 1-hour expiry, single-use
 - [ ] No secrets in client-side code
 - [ ] `.env` files are ignored and none are tracked by git
 - [ ] `frontend/.env` does not exist; `VITE_API_URL` is set in Vercel

@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const app = require("../server");
 const db = require("../db");
+const { insertUser } = require("../db/seed.dev");
 
 const { expect } = chai;
 
@@ -24,13 +25,10 @@ describe("AUTH — server-side token validation and revocation (H4)", () => {
   beforeEach(async () => {
     await db.query("DELETE FROM users WHERE ref=$1", [REF]);
     const hash = await bcrypt.hash(PASSWORD, 4);
-    const { rows } = await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, first_login)
-       VALUES ($1, 'Revoke', 'Test', 'hei.revoke.97531@gmail.com', 'revoke_97531', $2, 'student', FALSE)
-       RETURNING id`,
-      [REF, hash],
-    );
-    userId = rows[0].id;
+    userId = await insertUser(db, {
+      ref: REF, nom: "Revoke", prenom: "Test", email: "hei.revoke.97531@gmail.com",
+      pseudo: "revoke_97531", password: hash, role: "student",
+    });
   });
 
   after(async () => {

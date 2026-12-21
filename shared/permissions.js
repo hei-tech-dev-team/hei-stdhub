@@ -206,6 +206,9 @@ addRoles("bde:kanban:update", ["bde"]);
  *                          (admin / developer).
  * @returns {boolean}
  */
+// Ids are UUID strings (db/schema.sql); an empty or non-string id owns nothing.
+const isId = (value) => typeof value === "string" && value !== "";
+
 function can(user, action, resource, context = {}) {
   if (!user || typeof user !== "object") return false;
   if (typeof action !== "string") return false;
@@ -222,9 +225,7 @@ function can(user, action, resource, context = {}) {
   // action, only the owner (or a privileged role) passes.
   if (hasOwnershipContext(context) && OWNERSHIP_GATED.has(action)) {
     const isOwner =
-      Number.isInteger(context.ownerId) &&
-      Number.isInteger(context.userId) &&
-      context.ownerId === context.userId;
+      isId(context.ownerId) && context.ownerId === context.userId;
     if (!isOwner && roleRank(role) < roleRank("admin")) return false;
   }
 
@@ -250,7 +251,7 @@ function can(user, action, resource, context = {}) {
  * @param {object} user
  * @param {string} action
  * @param {string} resource
- * @param {object} context { ownerId: number, userId: number }
+ * @param {object} context { ownerId: string, userId: string }
  * @returns {boolean}
  */
 function canOwn(user, action, resource, context) {
@@ -260,9 +261,7 @@ function canOwn(user, action, resource, context) {
   if (ownerId == null || userId == null) return false;
 
   const isOwner =
-    Number.isInteger(ownerId) &&
-    Number.isInteger(userId) &&
-    ownerId === userId;
+    isId(ownerId) && ownerId === userId;
 
   if (!isOwner) return false;
   return can(user, action, resource, context);
@@ -287,9 +286,7 @@ function canModerateCommentOnOwnPost(user, action, resource, context) {
   if (postAuthorId == null || userId == null) return false;
 
   const isPostAuthor =
-    Number.isInteger(postAuthorId) &&
-    Number.isInteger(userId) &&
-    postAuthorId === userId;
+    isId(postAuthorId) && postAuthorId === userId;
   if (!isPostAuthor) {
     // An admin/dev may also moderate, even on a post that is not theirs.
     const role = user.role;

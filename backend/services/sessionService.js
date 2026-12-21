@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 const db = require("../db");
+const { encrypt, decrypt } = require("./crypto");
 const {
   REFRESH_TOKEN_TTL_DAYS,
   REFRESH_REUSE_GRACE_SECONDS,
@@ -46,17 +47,18 @@ const cacheDeleteUser = (userId) => {
   }
 };
 
+// Stored encrypted: only the account owner sees them (GET /auth/sessions).
 const requestMeta = (req) => ({
-  userAgent: String(req?.get?.("user-agent") || "").slice(0, 512) || null,
-  ip: String(req?.clientIp || req?.ip || "").slice(0, 64) || null,
+  userAgent: encrypt(String(req?.get?.("user-agent") || "").slice(0, 512) || null),
+  ip: encrypt(String(req?.clientIp || req?.ip || "").slice(0, 64) || null),
 });
 
 const buildUser = (row) => ({
   id: row.id,
   ref: row.ref,
-  nom: row.nom,
-  prenom: row.prenom,
-  email: row.email,
+  nom: decrypt(row.nom),
+  prenom: decrypt(row.prenom),
+  email: decrypt(row.email),
   pseudo: row.pseudo || "",
   role: row.role,
   ues: row.ues || [],
@@ -107,7 +109,7 @@ const createSession = async ({ user, req, client = db, io }) => {
 
   await client.query(
     `INSERT INTO sessions
-       (id, user_id, refresh_token_hash, csrf_token_hash, token_version,
+       (id, user_id, refresh_token, csrf_token, token_version,
         user_agent, ip, expires_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ($8 * INTERVAL '1 day'))`,
     [
@@ -135,10 +137,10 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
     await client.query("BEGIN");
     const { rows } = await client.query(
       `SELECT s.id AS session_id,
-              s.refresh_token_hash,
-              s.previous_refresh_token_hash,
+              s.refresh_token,
+              s.previous_refresh_token,
               s.previous_valid_until,
-              s.csrf_token_hash,
+              s.csrf_token,
               s.token_version AS session_token_version,
               s.expires_at,
               s.revoked_at,
@@ -147,7 +149,7 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
               u.token_version, u.must_change_password
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.refresh_token_hash = $1 OR s.previous_refresh_token_hash = $1
+       WHERE s.refresh_token = $1 OR s.previous_refresh_token = $1
        ORDER BY s.created_at DESC
        LIMIT 1
        FOR UPDATE OF s`,
@@ -181,12 +183,12 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
       await client.query("COMMIT");
       cacheDelete(session.session_id);
       outcome = { error: "revoked", sessionId: session.session_id };
-    } else if (!safeCompare(hashToken(csrfToken), session.csrf_token_hash)) {
+    } else if (!safeCompare(hashToken(csrfToken), session.csrf_token)) {
       await client.query("ROLLBACK");
       return { error: "csrf" };
     } else {
       const receivedHash = hashToken(refreshToken);
-      const isCurrent = session.refresh_token_hash === receivedHash;
+      const isCurrent = session.refresh_token === receivedHash;
 
       if (!isCurrent) {
         const graceValid =
@@ -223,8 +225,8 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
         const { userAgent, ip } = requestMeta(req);
         await client.query(
           `UPDATE sessions
-           SET refresh_token_hash = $2,
-               previous_refresh_token_hash = $3,
+           SET refresh_token = $2,
+               previous_refresh_token = $3,
                previous_valid_until = NOW() + ($4 * INTERVAL '1 second'),
                last_used_at = NOW(),
                user_agent = $5,
@@ -233,7 +235,7 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
           [
             session.session_id,
             hashToken(nextRefreshToken),
-            session.refresh_token_hash,
+            session.refresh_token,
             REFRESH_REUSE_GRACE_SECONDS,
             userAgent,
             ip,
@@ -292,15 +294,15 @@ const revokeSessionByRefreshToken = async ({
 }) => {
   if (!refreshToken || !csrfToken) return null;
   const { rows } = await db.query(
-    `SELECT id, csrf_token_hash
+    `SELECT id, csrf_token
      FROM sessions
-     WHERE refresh_token_hash = $1 OR previous_refresh_token_hash = $1
+     WHERE refresh_token = $1 OR previous_refresh_token = $1
      LIMIT 1`,
     [hashToken(refreshToken)],
   );
   const session = rows[0];
   if (!session) return null;
-  if (!safeCompare(hashToken(csrfToken), session.csrf_token_hash)) return null;
+  if (!safeCompare(hashToken(csrfToken), session.csrf_token)) return null;
   return revokeSession(session.id, reason, io);
 };
 
@@ -380,7 +382,12 @@ const listSessions = async (userId, currentSid) => {
      ORDER BY last_used_at DESC`,
     [userId],
   );
-  return rows.map((row) => ({ ...row, current: row.id === currentSid }));
+  return rows.map((row) => ({
+    ...row,
+    user_agent: decrypt(row.user_agent),
+    ip: decrypt(row.ip),
+    current: row.id === currentSid,
+  }));
 };
 
 const verifySession = async (sid, userId) => {

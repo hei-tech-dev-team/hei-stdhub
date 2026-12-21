@@ -4,6 +4,7 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 const app = require("../server");
 const db = require("../db");
+const { insertUser } = require("../db/seed.dev");
 const {
   createSession,
   cleanupSessions,
@@ -57,13 +58,10 @@ describe("SESSIONS — refresh, rotation, revocation and lifecycle", () => {
   before(async () => {
     await db.query("DELETE FROM users WHERE ref=$1", [REF]);
     const hash = await bcrypt.hash(PASSWORD, 4);
-    const { rows } = await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, first_login)
-       VALUES ($1, 'Session', 'Test', 'hei.session.97601@gmail.com', 'session_97601', $2, 'student', FALSE)
-       RETURNING id`,
-      [REF, hash],
-    );
-    userId = rows[0].id;
+    userId = await insertUser(db, {
+      ref: REF, nom: "Session", prenom: "Test", email: "hei.session.97601@gmail.com",
+      pseudo: "session_97601", password: hash, role: "student",
+    });
 
     const admin = await request(app)
       .post("/api/auth/login")

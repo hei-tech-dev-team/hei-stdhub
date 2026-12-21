@@ -2,10 +2,11 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
+const { insertUser } = require("../db/seed.dev");
 
 const { expect } = chai;
 
-// bcrypt hash of "password", same as db/seed.dev.sql
+// bcrypt hash of "password", same as db/seed.dev.js
 const PASSWORD_HASH = "$2b$10$gjbcSWvJAI698s1zi3ZVxOrvjzbkaAqZIK8jEkDSf6ixszON.EWji";
 
 const login = (ref, password) => request(app).post("/api/auth/login").send({ ref, password });
@@ -14,12 +15,11 @@ describe("LOGIN HARDENING (#182)", () => {
   const ref = "STD99182";
 
   before(async () => {
-    await db.query(
-      `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role)
-       VALUES ($1, 'Lock', 'Test', 'hei.lock182@gmail.com', 'lock182', $2, 'student')
-       ON CONFLICT (ref) DO NOTHING`,
-      [ref, PASSWORD_HASH],
-    );
+    await db.query("DELETE FROM users WHERE ref = $1", [ref]);
+    await insertUser(db, {
+      ref, nom: "Lock", prenom: "Test", email: "hei.lock182@gmail.com",
+      pseudo: "lock182", password: PASSWORD_HASH, role: "student",
+    });
   });
 
   after(async () => {

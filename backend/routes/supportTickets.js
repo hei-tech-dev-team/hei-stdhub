@@ -4,8 +4,15 @@ const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const maxLength = require("../middleware/maxLength");
 const { sendPushToUser } = require("../services/notificationService");
+const { encrypt, openRow, openRows } = require("../services/crypto");
 
+// Encrypted at rest: ticket text, responses and the reporter's email.
+const TICKET_FIELDS = ["title", "description", "reporter_email"];
+const RESPONSE_FIELDS = ["response"];
+
+const { uuidParams } = require("../services/ids");
 const router = express.Router();
+uuidParams(router, "id");
 
 // POST / — create a support ticket (any authenticated user)
 router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"), maxLength({ title: 255, description: 5000, page: 255 }), async (req, res) => {
@@ -19,11 +26,12 @@ router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"
        VALUES ($1, $2, $3, $4) RETURNING *`,
       [
         req.user.id,
-        title.trim(),
-        description.trim(),
+        encrypt(title.trim()),
+        encrypt(description.trim()),
         page || null,
       ],
     );
+    openRow(rows[0], TICKET_FIELDS);
     res.status(201).json(rows[0]);
 
     const { rows: devUsers } = await db.query(
@@ -80,7 +88,7 @@ router.get("/", auth, requirePermission("supportTicket:read", "supportTicket"), 
       `SELECT COUNT(*)::int AS total FROM support_tickets st ${whereClause}`,
       params.slice(0, -2),
     );
-    res.json({ tickets: rows, total: countRows[0]?.total || 0 });
+    res.json({ tickets: openRows(rows, TICKET_FIELDS), total: countRows[0]?.total || 0 });
   } catch (err) {
     console.error("ERREUR GET /support-tickets:", err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -108,7 +116,10 @@ router.get("/:id", auth, requirePermission("supportTicket:read", "supportTicket"
        ORDER BY str.created_at ASC`,
       [req.params.id],
     );
-    res.json({ ticket: ticketRows[0], responses });
+    res.json({
+      ticket: openRow(ticketRows[0], TICKET_FIELDS),
+      responses: openRows(responses, RESPONSE_FIELDS),
+    });
   } catch (err) {
     console.error("ERREUR GET /support-tickets/:id:", err);
     res.status(500).json({ error: "Erreur serveur." });
@@ -127,6 +138,7 @@ router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTic
     );
     if (!rows.length)
       return res.status(404).json({ error: "Ticket introuvable." });
+    openRow(rows[0], TICKET_FIELDS);
     res.json(rows[0]);
 
     if (status === "resolved" || status === "closed") {
@@ -159,12 +171,14 @@ router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "su
     );
     if (!ticketRows.length)
       return res.status(404).json({ error: "Ticket introuvable." });
+    openRow(ticketRows[0], TICKET_FIELDS);
 
     const { rows } = await db.query(
       `INSERT INTO support_ticket_responses (ticket_id, user_id, response)
        VALUES ($1, $2, $3) RETURNING *`,
-      [req.params.id, req.user.id, response.trim()],
+      [req.params.id, req.user.id, encrypt(response.trim())],
     );
+    openRow(rows[0], RESPONSE_FIELDS);
     res.status(201).json(rows[0]);
 
     const ticket = ticketRows[0];

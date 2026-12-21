@@ -8,8 +8,8 @@ backend/
 ├── start.sh                  # Production startup (keep-alive ping)
 ├── db/
 │   ├── index.js              # PostgreSQL pool (max: 25)
-│   ├── schema.sql            # Full schema (destructive: drops tables first)
-│   └── seed.dev.sql          # Local/CI test accounts — never production
+│   ├── schema.sql            # The whole schema, PostgreSQL 18 (destructive: drops everything first)
+│   └── seed.dev.js           # Local/CI test accounts — never production
 ├── config/
 │   └── auth.js               # Token TTLs, cookie options, issuer/audience, session limits
 ├── middleware/
@@ -280,26 +280,21 @@ Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscrip
 ### Indexes
 - GIN on `users.ues`
 - Composite on `messages(is_global, created_at ASC)`, `messages(sender_id, receiver_id)`, `messages(receiver_id, sender_id)`
-- Indexes on `invitations(expires_at, use_count)`, `push_subscriptions(endpoint)`
+- Indexes on `invitations(expires_at, use_count)`, `push_subscriptions(endpoint_lookup)`
 - Indexes on `suggestions(statut, student_id)`, `global_chat_read(user_id)`
 
 ### Seed Data (local/CI only)
-`backend/db/seed.dev.sql` creates the test accounts used by the backend test suite
-(`ADMIN001`, `STD25001`, `PROF001`, `DEV001`). Their shared password is defined in
-the test files. **This file must never be applied to production.** In production the
+`node backend/db/seed.dev.js` creates the test accounts used by the backend test suite
+(`ADMIN001`, `STD25001`, `PROF001`, `DEV001`) with fixed UUIDs (`SEED_IDS`), and
+exports `insertUser` for test fixtures. **It must never run against production.** In production the
 server logs a `CRITICAL` warning at startup if any account still uses the seed password.
 
-### Migrations (apply in order)
-1. `migration_invitations.sql` — invitations table
-2. `migration_first_login.sql` — first_login column
-3. `migration_student_email_suffix.sql` — email constraint update
-4. `migration_multi_use_invitations.sql` — max_uses/use_count/used_by
-5. `migration_alumni_support.sql` — alumni/bde roles (superseded: alumni removed by `migration_remove_alumni.sql`)
-6. `migration_chat_seen_pseudo_unique.sql` — avatar, ues, unique pseudo, seen/seen_at, global_chat_read
-7. `migration_scale_500.sql` — performance indexes
-8. `migration_chat_emoji_transfer_answer.sql` — emoji transfer/answer columns
-9. `migration_groupe_column.sql` — groupe column (since removed by `migration_remove_groupe.sql`)
-10. `migration_developer_role.sql` — developer role
-11. `migration_refactor_td_exams.sql` — TD/exams refactor
-12. `migration_remove_alumni.sql` — alumni → student, drop alumni from enum/data
-14. `migration_remove_groupe.sql` — drop users.groupe
+### Ids and personal data
+- Every id is `UUID DEFAULT uuidv7()` (time-ordered, so `id < cursor` pagination still works).
+  Route params are checked by `services/ids.js` (`uuidParams`): a malformed id is a 400.
+- `services/crypto.js` (key: `DATA_KEY`): AES-256-GCM for data that must be read back
+  (names, emails, messages, suggestions, tickets, bug reports, push subscriptions and
+  notifications, session IP/user agent, audit details), keyed HMAC for values only compared
+  (`email_lookup`, `endpoint_lookup`, invitation codes, reset tokens, rate-limit keys).
+  Refresh and CSRF tokens stay SHA-256 (32 random bytes). Passwords stay bcrypt.
+- Encrypted columns cannot be searched in SQL: the admin user search matches emails exactly.
