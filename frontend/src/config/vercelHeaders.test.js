@@ -4,7 +4,7 @@ import fs from "node:fs";
 
 // Static on purpose: Vercel Git builds do not evaluate computed values in vercel.mjs.
 const config = JSON.parse(fs.readFileSync(new URL("../../vercel.json", import.meta.url), "utf8"));
-const API_ORIGIN = "https://stdhub.onrender.com"; // must match VITE_API_URL on Vercel
+const API_ORIGIN = "https://stdhub-zcfb.onrender.com"; // must match VITE_API_URL on Vercel
 
 const allPaths = config.headers.find((h) => h.source === "/(.*)").headers;
 const csp = allPaths.find((h) => h.key === "Content-Security-Policy").value;
@@ -14,7 +14,7 @@ describe("Vercel security headers (#141)", () => {
   it("keeps scripts strict and lets the app reach only its API", () => {
     expect(directive("script-src")).to.equal("script-src 'self'");
     expect(csp).not.to.match(/script-src[^;]*unsafe/);
-    expect(directive("connect-src")).to.include(`${API_ORIGIN} wss://stdhub.onrender.com`);
+    expect(directive("connect-src")).to.include(`${API_ORIGIN} wss://stdhub-zcfb.onrender.com`);
     expect(directive("frame-ancestors")).to.equal("frame-ancestors 'none'");
     expect(directive("object-src")).to.equal("object-src 'none'");
   });
