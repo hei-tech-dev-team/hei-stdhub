@@ -39,7 +39,7 @@ Full-stack web platform for **HEI Madagascar** (school). Students browse course 
 - Frontend: Mocha + Chai
 
 ### Deployment
-- Frontend: Vercel (SPA rewrites in vercel.json)
+- Frontend: Vercel (SPA rewrites and security headers in frontend/vercel.mjs)
 - Backend: Render (keep-alive ping via start.sh)
 
 ---
@@ -97,7 +97,7 @@ hei-stdhub-v2/
 │   ├── package.json
 │   ├── vite.config.js
 │   ├── tailwind.config.js
-│   ├── vercel.json
+│   ├── vercel.mjs
 │   ├── postcss.config.js
 │   ├── eslint.config.js
 │   ├── index.html

@@ -160,7 +160,8 @@ npm run build         # Production build → dist/
 cd frontend
 npm run build
 # Deploy dist/ to Vercel (auto-deploys from git)
-# vercel.json handles SPA rewrites
+# frontend/vercel.mjs handles SPA rewrites and security headers (CSP built from VITE_API_URL,
+# so VITE_API_URL must be set in Vercel or the build fails)
 ```
 
 Set **Root Directory** to `frontend` in the Vercel project settings. This is
