@@ -210,7 +210,7 @@ This option is the current configuration.
    - `VITE_API_URL`: public URL of Render for direct calls and Socket.IO.
 3. Render variables:
    - `CLIENT_URL`: exact Vercel URL, for example
-     `https://stdhub.vercel.app`.
+     `https://hei-stdhub.vercel.app`.
    - `AUTH_PROXY_SECRET`: same value as on Vercel.
    - `JWT_ISSUER` and `JWT_AUDIENCE` if you want values other than the
      defaults.
