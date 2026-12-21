@@ -3,7 +3,6 @@ const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 const path = require("path");
 const fs = require("fs");
-const jwt = require("jsonwebtoken");
 const { ipKeyGenerator } = require("express-rate-limit");
 const { limiter } = require("../services/rateLimit");
 const { logAdminAction } = require("../services/auditLog");
@@ -18,11 +17,25 @@ const { can } = require("../../shared/permissions");
 const multer = require("multer");
 const { sendPasswordResetEmail } = require("../services/mailer");
 const { sendPushToUser } = require("../services/notificationService");
+const { signAccessToken, verifyAccessToken } = require("../services/tokenAuth");
 const {
-  signAccessToken,
-  verifyAccessToken,
-  revokeUserTokens,
-} = require("../services/tokenAuth");
+  createSession,
+  publicUser,
+  rotateSession,
+  revokeSessionByRefreshToken,
+  revokeOwnedSession,
+  revokeUserSessions,
+  revokeAllForUser,
+  disconnectUser,
+  listSessions,
+  invalidateUserCache,
+} = require("../services/sessionService");
+const {
+  ACCESS_TOKEN_TTL_SECONDS,
+  REFRESH_COOKIE_NAME,
+  cookieOptions,
+  clearCookieOptions,
+} = require("../config/auth");
 
 const SECURITY_QUESTIONS = [
   { key: "prev_school", question: "Quel est le nom de votre établissement précédent ?" },
@@ -115,7 +128,68 @@ const genericForgotPasswordResponse = {
 
 const router = express.Router();
 
-const makeToken = signAccessToken;
+// Same origins as CORS (#141): localhost only outside production.
+const ORIGIN_ALLOWLIST = [
+  process.env.CLIENT_URL,
+  ...(process.env.CORS_ORIGINS || "").split(","),
+  ...(process.env.NODE_ENV === "production" ? [] : ["http://localhost:5173", "http://localhost:3000"]),
+]
+  .map((o) => o?.trim())
+  .filter(Boolean);
+
+const parseCookies = (header) => {
+  const cookies = {};
+  if (!header) return cookies;
+  header.split(";").forEach((part) => {
+    const index = part.indexOf("=");
+    if (index === -1) return;
+    const key = part.slice(0, index).trim();
+    if (!key) return;
+    try {
+      cookies[key] = decodeURIComponent(part.slice(index + 1).trim());
+    } catch {
+      cookies[key] = part.slice(index + 1).trim();
+    }
+  });
+  return cookies;
+};
+
+const getRefreshCookie = (req) =>
+  parseCookies(req.headers.cookie)[REFRESH_COOKIE_NAME] || null;
+
+const checkOrigin = (req) => {
+  const origin = req.get("origin");
+  return !origin || ORIGIN_ALLOWLIST.includes(origin);
+};
+
+const clientKey = (req) => ipKeyGenerator(req.clientIp || req.ip);
+
+const issueSession = async (
+  req,
+  res,
+  user,
+  { status = 200, extra = {}, client } = {},
+) => {
+  const session = await createSession({
+    user,
+    req,
+    client,
+    io: req.app.get("io"),
+  });
+  res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
+  res.set("Cache-Control", "no-store");
+  return res.status(status).json({
+    token: signAccessToken({
+      id: user.id,
+      session_id: session.id,
+      token_version: user.token_version ?? 0,
+    }),
+    expires_in: ACCESS_TOKEN_TTL_SECONDS,
+    csrf_token: session.csrfToken,
+    user: publicUser(user),
+    ...extra,
+  });
+};
 
 // Failed logins per account, whatever the IP (#136): stops a distributed
 // password guess on one ref. Successful logins are not counted.
@@ -148,7 +222,7 @@ const loginAccountLimiter = limiter({
   keyGenerator: async (req) => {
     req.loginUser = await findLoginUser(req.body?.ref);
     if (req.loginUser) return `user:${req.loginUser.id}`;
-    return `unknown:${String(req.body?.ref || "").trim().toLowerCase() || ipKeyGenerator(req.ip)}`;
+    return `unknown:${String(req.body?.ref || "").trim().toLowerCase() || clientKey(req)}`;
   },
   handler: async (req, res, next, options) => {
     if (req.rateLimit.used === options.limit + 1)
@@ -178,6 +252,7 @@ const resetPasswordLimiter = limiter({
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientKey,
 });
 
 const tryGetAdminFromToken = async (req) => {
@@ -335,7 +410,7 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO users (ref, nom, prenom, email, pseudo, password, role, ues, must_change_password)
  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
- RETURNING id, ref, nom, prenom, email, pseudo, role, ues, first_login`,
+ RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, first_login, token_version`,
       [
         refUpper,
         capitalize(nom),
@@ -380,9 +455,12 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
 
     if (adminCreated) {
       // Shown once to the admin, who hands it over; never a session for the admin.
-      return res.status(201).json({ user: newUser, temporary_password: temporaryPassword });
+      return res.status(201).json({ user: publicUser(newUser), temporary_password: temporaryPassword });
     }
-    res.status(201).json({ token: makeToken(newUser), user: newUser, first_login: true });
+    return issueSession(req, res, newUser, {
+      status: 201,
+      extra: { first_login: true },
+    });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     console.error(err);
@@ -420,17 +498,136 @@ router.post("/login", maxLength({ ref: 150, password: 128 }), loginAccountLimite
       developer: user.role === "developer",
     };
 
-    const { password: _, first_login: __, token_version: ___, must_change_password: mustChange, ...safeUser } = user;
-    res.json({
-      token: makeToken({ ...safeUser, token_version: user.token_version }),
-      user: safeUser,
-      first_login: isFirstLogin,
-      must_change_password: mustChange,
-      access,
+    return issueSession(req, res, user, {
+      extra: {
+        first_login: isFirstLogin,
+        must_change_password: user.must_change_password,
+        access,
+      },
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.post("/refresh", async (req, res) => {
+  if (!checkOrigin(req))
+    return res.status(403).json({ error: "Origine non autorisée." });
+
+  const refreshToken = getRefreshCookie(req);
+  const csrfToken = req.get("x-csrf-token");
+  if (!refreshToken)
+    return res.status(401).json({ error: "Session absente." });
+  if (!csrfToken)
+    return res.status(403).json({ error: "Jeton CSRF manquant." });
+
+  try {
+    const result = await rotateSession({
+      refreshToken,
+      csrfToken,
+      req,
+      io: req.app.get("io"),
+    });
+
+    if (result.error) {
+      if (result.error === "csrf")
+        return res.status(403).json({ error: "Jeton CSRF invalide." });
+      res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+      return res.status(401).json({ error: "Session expirée ou invalide." });
+    }
+
+    if (result.refreshToken)
+      res.cookie(
+        REFRESH_COOKIE_NAME,
+        result.refreshToken,
+        cookieOptions(),
+      );
+    res.set("Cache-Control", "no-store");
+    return res.json({
+      token: signAccessToken({
+        id: result.user.id,
+        session_id: result.sessionId,
+        token_version: result.tokenVersion,
+      }),
+      expires_in: ACCESS_TOKEN_TTL_SECONDS,
+      user: publicUser(result.user),
+    });
+  } catch (err) {
+    console.error("ERREUR /auth/refresh:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.post("/logout", async (req, res) => {
+  if (!checkOrigin(req))
+    return res.status(403).json({ error: "Origine non autorisée." });
+
+  try {
+    const refreshToken = getRefreshCookie(req);
+    const csrfToken = req.get("x-csrf-token");
+    if (refreshToken && csrfToken) {
+      await revokeSessionByRefreshToken({
+        refreshToken,
+        csrfToken,
+        reason: "logout",
+        io: req.app.get("io"),
+      });
+    }
+  } catch (err) {
+    console.error("ERREUR /auth/logout:", err.message);
+  }
+  res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+  return res.status(204).end();
+});
+
+router.post("/logout-all", auth, requirePermission("user:edit", "user"), async (req, res) => {
+  try {
+    await revokeAllForUser(
+      req.user.id,
+      "logout_all",
+      req.app.get("io"),
+    );
+  } catch (err) {
+    console.error("ERREUR /auth/logout-all:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+  res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+  return res.status(204).end();
+});
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.get("/sessions", auth, requirePermission("user:read", "user"), async (req, res) => {
+  try {
+    const sessions = await listSessions(req.user.id, req.user.sid);
+    res.set("Cache-Control", "no-store");
+    return res.json(sessions);
+  } catch (err) {
+    console.error("ERREUR GET /auth/sessions:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.delete("/sessions/:id", auth, requirePermission("user:edit", "user"), async (req, res) => {
+  if (!UUID_PATTERN.test(req.params.id))
+    return res.status(404).json({ error: "Session introuvable." });
+
+  try {
+    const revoked = await revokeOwnedSession(
+      req.user.id,
+      req.params.id,
+      req.app.get("io"),
+    );
+    if (!revoked)
+      return res.status(404).json({ error: "Session introuvable." });
+    if (req.params.id === req.user.sid)
+      res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions());
+    return res.status(204).end();
+  } catch (err) {
+    console.error("ERREUR DELETE /auth/sessions:", err.message);
+    return res.status(500).json({ error: "Erreur serveur." });
   }
 });
 
@@ -441,6 +638,7 @@ const forgotPasswordLimiter = limiter({
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: clientKey,
 });
 
 router.post("/forgot-password/send-email", forgotPasswordLimiter, async (req, res) => {
@@ -562,7 +760,7 @@ const verifyCodeLimiter = limiter({
   message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || ipKeyGenerator(req.ip),
+  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || clientKey(req),
 });
 
 router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimiter, async (req, res) => {
@@ -660,12 +858,14 @@ router.post("/reset-password", resetPasswordLimiter, maxLength({ token: 200, new
     const client = await db.pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("UPDATE users SET password=$1 WHERE id=$2", [
-        hash,
-        resetToken.user_id,
-      ]);
-      // Log out every existing session of this account.
-      await revokeUserTokens(resetToken.user_id, client);
+      await client.query(
+        "UPDATE users SET password=$1, token_version = token_version + 1 WHERE id=$2",
+        [hash, resetToken.user_id],
+      );
+      await revokeUserSessions(resetToken.user_id, "password_reset", {
+        client,
+        bumpVersion: false,
+      });
       await client.query(
         `UPDATE password_reset_tokens
          SET used_at=NOW()
@@ -679,6 +879,12 @@ router.post("/reset-password", resetPasswordLimiter, maxLength({ token: 200, new
     } finally {
       client.release();
     }
+
+    disconnectUser(
+      req.app.get("io"),
+      resetToken.user_id,
+      "password_reset",
+    );
 
     sendPushToUser(resetToken.user_id, {
       title: "Mot de passe modifié",
@@ -741,6 +947,7 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength
        RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
       [pseudo.trim(), req.user.id],
     );
+    invalidateUserCache(req.user.id);
     res.json(rows[0]);
   } catch (err) {
     res.status(500).json({ error: "Erreur serveur." });
@@ -764,15 +971,57 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), maxLengt
     if (newPassword === current)
       return res.status(400).json({ error: "Le nouveau mot de passe doit être différent." });
     const hash = await bcrypt.hash(newPassword, 10);
-    const { rows: updated } = await db.query(
-      `UPDATE users SET password=$1, must_change_password = FALSE,
-              token_version = token_version + 1 WHERE id=$2
-       RETURNING id, ref, role, pseudo, ues, token_version`,
-      [hash, req.user.id],
+    const client = await db.pool.connect();
+    let user;
+    let session;
+    try {
+      await client.query("BEGIN");
+      const { rows: updated } = await client.query(
+        `UPDATE users SET password=$1, must_change_password = FALSE,
+                token_version = token_version + 1 WHERE id=$2
+         RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, token_version`,
+        [hash, req.user.id],
+      );
+      user = updated[0];
+      await revokeUserSessions(user.id, "password_change", {
+        client,
+        bumpVersion: false,
+      });
+      session = await createSession({
+        user,
+        req,
+        client,
+        io: req.app.get("io"),
+      });
+      await client.query("COMMIT");
+    } catch (err) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
+    res.set("Cache-Control", "no-store");
+    disconnectUser(
+      req.app.get("io"),
+      user.id,
+      "password_change",
+      false,
     );
-    // Other sessions are revoked; this one gets a fresh token.
-    res.json({ message: "Mot de passe mis à jour.", token: makeToken(updated[0]) });
+    res.json({
+      message: "Mot de passe mis à jour.",
+      token: signAccessToken({
+        id: user.id,
+        session_id: session.id,
+        token_version: user.token_version,
+      }),
+      expires_in: ACCESS_TOKEN_TTL_SECONDS,
+      csrf_token: session.csrfToken,
+      user: publicUser(user),
+    });
   } catch (err) {
+    console.error("ERREUR /auth/password:", err.message);
     res.status(500).json({ error: "Erreur serveur." });
   }
 });
@@ -795,6 +1044,7 @@ router.patch("/avatar", auth, requirePermission("user:edit", "user"), (req, res)
          RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
         [avatarUrl, req.user.id],
       );
+      invalidateUserCache(req.user.id);
       res.json(rows[0]);
     } catch (err) {
       console.error("Avatar save error:", err?.message || err);

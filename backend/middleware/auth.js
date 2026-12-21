@@ -1,6 +1,6 @@
 const { verifyAccessToken } = require("../services/tokenAuth");
 
-const PASSWORD_CHANGE_ROUTES = new Set(["GET /api/auth/me", "PATCH /api/auth/password"]);
+const PASSWORD_CHANGE_ROUTES = new Set(["GET /api/auth/me", "PATCH /api/auth/password", "POST /api/auth/logout-all"]);
 
 module.exports = async function auth(req, res, next) {
   const header = req.headers.authorization;

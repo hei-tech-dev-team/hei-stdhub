@@ -23,6 +23,9 @@ const PUBLIC_ROUTES = new Set([
   "POST /api/auth/forgot-password/verify-code",
   "GET /api/auth/reset-password/:token",
   "POST /api/auth/reset-password",
+  // Authenticated by the HttpOnly refresh cookie + CSRF token, not a Bearer token.
+  "POST /api/auth/refresh",
+  "POST /api/auth/logout",
 ]);
 
 const ROLES = ["student", "teacher", "bde", "admin", "developer"];

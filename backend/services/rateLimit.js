@@ -1,4 +1,5 @@
 const rateLimit = require("express-rate-limit");
+const { ipKeyGenerator } = rateLimit;
 const db = require("../db");
 
 /**
@@ -46,6 +47,8 @@ function limiter({ name, ...options }) {
     // A database outage already breaks the request; do not turn it into a 500 here.
     passOnStoreError: true,
     store: new PgStore(name),
+    // Behind the Vercel auth proxy req.ip is Vercel's; clientIp holds the real one.
+    keyGenerator: (req) => ipKeyGenerator(req.clientIp || req.ip),
     ...options,
   });
 }
