@@ -207,8 +207,9 @@ WEB1, WEB2, WEB3, PROG1, PROG2-POO, PROG2-API, PROG3, PROG4, PROG5, SYS1, SYS2, 
 
 ## File Storage
 
-- **Avatars**: Cloudinary `hei-stdhub/avatars` folder, 200x200 crop (local fallback: `backend/uploads/avatars/`). Max 5MB.
+- **Avatars**: Cloudinary `hei-stdhub/avatars` folder, 200x200 crop (local fallback: `backend/uploads/avatars/`). Images only, max 5MB.
 - **Chat files**: Cloudinary `hei-stdhub/chat` folder (local fallback: `backend/uploads/chat/`). Max 10MB. Supports docs, images, code files.
+- **All uploads** go through `services/storage.js`: content checked against its magic bytes, images re-encoded with `sharp` (EXIF/GPS removed), 100MB per user per 24h. In production without Cloudinary, uploads answer 503.
 
 ---
 

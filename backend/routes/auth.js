@@ -1,8 +1,6 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
-const path = require("path");
-const fs = require("fs");
 const { ipKeyGenerator } = require("express-rate-limit");
 const { limiter } = require("../services/rateLimit");
 const { logAdminAction } = require("../services/auditLog");
@@ -15,7 +13,7 @@ const maxLength = require("../middleware/maxLength");
 // Identity fields match the users columns; 128 caps the password hashed by bcrypt.
 const IDENTITY_LIMITS = { ref: 20, nom: 100, prenom: 100, email: 150, pseudo: 50, password: 128 };
 const { can } = require("../../shared/permissions");
-const multer = require("multer");
+const storage = require("../services/storage");
 const { sendPasswordResetEmail } = require("../services/mailer");
 const { sendPushToUser } = require("../services/notificationService");
 const { signAccessToken, verifyAccessToken } = require("../services/tokenAuth");
@@ -44,73 +42,6 @@ const capitalize = (str) =>
     .split(" ")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
     .join(" ");
-
-const useCloudinary =
-  process.env.CLOUDINARY_CLOUD_NAME?.trim() &&
-  process.env.CLOUDINARY_API_KEY?.trim() &&
-  process.env.CLOUDINARY_API_SECRET?.trim();
-
-// Avatars: images only, extension derived from the validated MIME type (never
-// from the client file name), so an uploaded .html/.svg can never be served.
-const AVATAR_MIME_EXT = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/gif": ".gif",
-};
-const AVATAR_MAX_SIZE = 5 * 1024 * 1024;
-const avatarFileFilter = (req, file, cb) => {
-  if (AVATAR_MIME_EXT[file.mimetype]) return cb(null, true);
-  const err = new Error("Format d'image non autorisé (JPG, PNG, WEBP ou GIF).");
-  err.code = "AVATAR_BAD_TYPE";
-  cb(err);
-};
-const avatarLimits = { fileSize: AVATAR_MAX_SIZE, files: 1 };
-
-let avatarUpload;
-if (useCloudinary) {
-  const cloudinary = require("cloudinary");
-  const CloudinaryStorage = require("multer-storage-cloudinary");
-  cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-  });
-  const avatarStorage = new CloudinaryStorage({
-    cloudinary,
-    params: {
-      folder: "hei-stdhub/avatars",
-      allowed_formats: ["jpg", "jpeg", "png", "webp"],
-      transformation: [{ width: 200, height: 200, crop: "fill" }],
-    },
-  });
-  avatarUpload = multer({
-    storage: avatarStorage,
-    fileFilter: avatarFileFilter,
-    limits: avatarLimits,
-  }).single("avatar");
-} else {
-  const UPLOAD_DIR = path.join(__dirname, "..", "uploads", "avatars");
-  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-  avatarUpload = multer({
-    storage: multer.diskStorage({
-      destination: UPLOAD_DIR,
-      filename: (req, file, cb) => {
-        cb(null, crypto.randomBytes(16).toString("hex") + AVATAR_MIME_EXT[file.mimetype]);
-      },
-    }),
-    fileFilter: avatarFileFilter,
-    limits: avatarLimits,
-  }).single("avatar");
-}
-
-const avatarUploadError = (err) => {
-  if (err.code === "AVATAR_BAD_TYPE") return err.message;
-  if (err.code === "LIMIT_FILE_SIZE") return "Image trop volumineuse (5 Mo max).";
-  if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE")
-    return "Une seule image est autorisée.";
-  return "Upload de l'avatar impossible.";
-};
 
 const genericForgotPasswordResponse = {
   message: "Si un compte existe avec cet email, un lien de réinitialisation vous a été envoyé.",
@@ -1021,31 +952,22 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), maxLengt
   }
 });
 
-// Avatar upload via Cloudinary (or local disk)
-router.patch("/avatar", auth, requirePermission("user:edit", "user"), (req, res) => {
-  avatarUpload(req, res, async (err) => {
-    if (err) {
-      if (!err.code) console.error("Avatar upload error:", err?.message || err);
-      return res.status(400).json({ error: avatarUploadError(err) });
-    }
-    if (!req.file) return res.status(400).json({ error: "Fichier requis." });
-    try {
-      const avatarUrl = req.file.secure_url
-        || (req.file.path ? `${req.protocol}://${req.get("host")}/uploads/avatars/${req.file.filename || req.file.originalname}` : null);
-      if (!avatarUrl) return res.status(500).json({ error: "Upload échoué." });
-
-      const { rows } = await db.query(
-        `UPDATE users SET avatar=$1 WHERE id=$2
-         RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
-        [avatarUrl, req.user.id],
-      );
-      invalidateUserCache(req.user.id);
-      res.json(openRow(rows[0], USER_FIELDS));
-    } catch (err) {
-      console.error("Avatar save error:", err?.message || err);
-      res.status(500).json({ error: "Erreur serveur." });
-    }
-  });
+// Avatar upload via Cloudinary (or local disk outside production)
+router.patch("/avatar", auth, requirePermission("user:edit", "user"), storage.avatar(), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Fichier requis." });
+  try {
+    const { url } = await storage.saveFile(req.file, "avatars");
+    const { rows } = await db.query(
+      `UPDATE users SET avatar=$1 WHERE id=$2
+       RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
+      [url.startsWith("/") ? `${req.protocol}://${req.get("host")}${url}` : url, req.user.id],
+    );
+    invalidateUserCache(req.user.id);
+    res.json(openRow(rows[0], USER_FIELDS));
+  } catch (err) {
+    console.error("Avatar save error:", err?.message || err);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
 });
 
 module.exports = router;

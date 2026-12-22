@@ -956,8 +956,8 @@ export default function MessagePanel({
       setText("");
       setReplyingTo(null);   
       setShowEmojiPicker(false);
-    } catch (_err) {
-      setError("Erreur lors de l'envoi du message.");
+    } catch (err) {
+      setError(err.response?.data?.error || "Erreur lors de l'envoi du message.");
     } finally {
       setSending(false);
       onAtBottomChange(true);
