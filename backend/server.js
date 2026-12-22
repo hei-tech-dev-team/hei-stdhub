@@ -59,7 +59,7 @@ const loginLimiter = limiter({
   name: "auth-ip",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 20,
-  message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
+  message: { error: "Trop de tentatives, merci de réessayer dans 5 minutes." },
 });
 
 // Allowed browser origins come from the environment only: CLIENT_URL plus the

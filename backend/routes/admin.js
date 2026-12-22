@@ -49,7 +49,7 @@ const loadManageableTarget = async (req, res) => {
             PRIVILEGED_ROLES.includes(target.role)
       ) {
             res.status(403).json({
-                  error: "Seul un developpeur peut modifier un compte admin ou developpeur.",
+                  error: "Seul un développeur peut modifier un compte admin ou développeur.",
             });
             return null;
       }
@@ -155,11 +155,11 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       // does not exist yet: the role is never granted through the API.
       if (role === "developer")
             return res.status(403).json({
-                  error: "Le role developpeur ne s'attribue pas via l'API.",
+                  error: "Le rôle développeur ne s'attribue pas via l'API.",
             });
       if (role === "admin" && req.user.role !== "developer")
             return res.status(403).json({
-                  error: "Seul un developpeur peut attribuer le role admin.",
+                  error: "Seul un développeur peut attribuer le rôle admin.",
             });
 
       try {
@@ -279,7 +279,7 @@ router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrad
             if (!rows.length)
                   return res.status(404).json({ error: "Utilisateur introuvable." });
             if (rows[0].role !== "student")
-                  return res.status(400).json({ error: "Seuls les etudiants peuvent etre upgardes en BDE." });
+                  return res.status(400).json({ error: "Seuls les étudiants peuvent être promus au BDE." });
             const client = await db.pool.connect();
             let updated;
             try {

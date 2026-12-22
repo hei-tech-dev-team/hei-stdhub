@@ -39,7 +39,7 @@ router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"
     );
     for (const dev of devUsers) {
       sendPushToUser(dev.id, {
-        title: "Nouvelle reclamation client",
+        title: "Nouvelle réclamation client",
         body: `${title.trim()}`,
         tag: `support-ticket-${rows[0].id}`,
         url: "/admin",
@@ -145,8 +145,8 @@ router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTic
       const ticket = rows[0];
       if (ticket.reporter_id !== req.user.id) {
         sendPushToUser(ticket.reporter_id, {
-          title: "Reclamation resolue",
-          body: `Votre reclamation "${ticket.title}" a ete ${status === "resolved" ? "resolue" : "fermee"}.`,
+          title: "Réclamation résolue",
+          body: `Votre réclamation "${ticket.title}" a été ${status === "resolved" ? "résolue" : "fermée"}.`,
           tag: `support-ticket-${ticket.id}`,
           url: "/support",
           type: "support_ticket_resolved",
@@ -163,7 +163,7 @@ router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTic
 router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "supportTicket"), maxLength({ response: 5000 }), async (req, res) => {
   const { response } = req.body;
   if (!response?.trim())
-    return res.status(400).json({ error: "Reponse requise." });
+    return res.status(400).json({ error: "Réponse requise." });
   try {
     const { rows: ticketRows } = await db.query(
       "SELECT id, reporter_id, title FROM support_tickets WHERE id = $1",
@@ -184,7 +184,7 @@ router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "su
     const ticket = ticketRows[0];
     if (ticket.reporter_id !== req.user.id) {
       sendPushToUser(ticket.reporter_id, {
-        title: "Reponse a votre reclamation",
+        title: "Réponse à votre réclamation",
         body: `${response.trim().slice(0, 200)}`,
         tag: `support-ticket-${ticket.id}`,
         url: "/support",

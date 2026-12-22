@@ -59,8 +59,8 @@ export default function SuggestionPage() {
               </h1>
               <p className="text-white/50 text-sm mt-2 leading-relaxed max-w-xl">
                 {isTeacher
-                  ? "Soumettez vos suggestions au BDE pour améliorer la vie à HEI. Vous recevrez un retour par email."
-                  : "Une idée pour améliorer la vie étudiante à HEI ? Chaque suggestion est examinée et tu recevras un retour par email."}
+                  ? "Soumettez vos suggestions au BDE pour améliorer la vie à HEI. Le bilan est publié dans les annonces du BDE."
+                  : "Une idée pour améliorer la vie étudiante à HEI ? Chaque suggestion est examinée et le bilan est publié dans les annonces du BDE."}
               </p>
             </div>
  
@@ -74,7 +74,7 @@ export default function SuggestionPage() {
                     <div>
                       <p className="font-semibold text-green-700 text-sm">Suggestion envoyée !</p>
                       <p className="text-green-600 text-xs mt-0.5">
-                        Le BDE examinera ta suggestion et tu recevras un retour par email.
+                        Le BDE examinera ta suggestion et publiera son bilan dans les annonces.
                       </p>
                     </div>
                   </div>
@@ -196,7 +196,7 @@ export default function SuggestionPage() {
                   <p className="text-xs text-navy/70 leading-relaxed">
                     <strong className="text-navy">Comment ça marche ?</strong> Le BDE reçoit ta suggestion et
                     l'examine. Elle peut être acceptée, mise en discussion, ou refusée avec une justification.
-                    Tu seras notifié par email dès qu'une décision est prise.{" "}
+                    Le bilan est publié dans les annonces du BDE.{" "}
                     <strong className="text-navy">Envoi anonyme :</strong> ton identité ne sera pas visible par
                     le BDE. En cas d'abus seulement, un développeur peut la consulter, et chaque
                     consultation est enregistrée.

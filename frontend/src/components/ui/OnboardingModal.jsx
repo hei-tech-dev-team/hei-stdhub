@@ -25,24 +25,24 @@ const steps = [
   {
     icon: faGraduationCap,
     title: "Bienvenue sur HEI STDhub",
-    subtitle: "Votre plateforme etudiante tout-en-un",
+    subtitle: "Votre plateforme étudiante tout-en-un",
     description:
-      "Accedez a vos cours, discutez avec vos camarades et bien plus encore. Ce guide vous presente les fonctionnalites essentielles.",
+      "Accédez à vos cours, discutez avec vos camarades et bien plus encore. Ce guide vous présente les fonctionnalités essentielles.",
   },
   {
     icon: faUser,
     title: "Personnalisez votre profil",
-    subtitle: "Votre identite sur la plateforme",
+    subtitle: "Votre identité sur la plateforme",
     description:
       "Modifiez votre photo de profil, votre pseudo et votre mot de passe depuis la page Mon Profil.",
     highlight: {
-      label: "Aller a Mon Profil",
+      label: "Aller à Mon Profil",
       path: "/profile",
     },
     tips: [
       { icon: faCamera, text: "Ajoutez une photo de profil" },
       { icon: faUser, text: "Choisissez un pseudo unique" },
-      { icon: faLock, text: "Securisez votre compte" },
+      { icon: faLock, text: "Sécurisez votre compte" },
     ],
   },
   {
@@ -50,20 +50,20 @@ const steps = [
     title: "Explorez l'application",
     subtitle: "Naviguez facilement",
     description:
-      "Utilisez le menu lateral pour acceder a toutes les sections de l'application.",
+      "Utilisez le menu latéral pour accéder à toutes les sections de l'application.",
     tips: [
       { icon: faArchive, text: "Archives — Consultez les cours par UE" },
-      { icon: faLightbulb, text: "Suggestions — Proposez vos idees" },
+      { icon: faLightbulb, text: "Suggestions — Proposez vos idées" },
     ],
   },
   {
     icon: faComments,
-    title: "Restez connecte",
-    subtitle: "Communiquez avec votre classe",
+    title: "Restez connecté",
+    subtitle: "Communiquez avec la tribu",
     description:
-      "Discutez en temps reel avec vos camarades et professeurs via le chat integre. Envoyez des messages prives ou participez a la discussion globale des etudiants HEI",
+      "Discutez en temps réel avec vos camarades et professeurs via le chat intégré. Envoyez des messages privés ou participez à la discussion globale de la tribu HEI.",
     tips: [
-      { icon: faComments, text: "Messages globaux et prives" },
+      { icon: faComments, text: "Messages globaux et privés" },
       { icon: faSearch, text: "Recherchez dans l'historique" },
       { icon: faCheck, text: "Notifications de lecture" },
     ],
@@ -72,16 +72,16 @@ const steps = [
     key: "notifications",
     icon: faBell,
     title: "Activez les notifications",
-    subtitle: "Ne manquez aucun evenement",
+    subtitle: "Ne manquez aucun événement",
     description:
-      "Soyez informe instantanement des nouveaux messages, actualites et rappels importants, meme lorsque l'application est fermee.",
+      "Soyez informé instantanément des nouveaux messages, actualités et rappels importants, même lorsque l'application est fermée.",
   },
   {
     icon: faRocket,
-    title: "Pret a demarrer !",
+    title: "Prêt à démarrer !",
     subtitle: "Vous connaissez l'essentiel",
     description:
-      "Explorez les differentes sections a votre rythme. N'hesitez pas a consulter la page Mon Profil pour personnaliser votre experience.",
+      "Explorez les différentes sections à votre rythme. N'hésitez pas à consulter la page Mon Profil pour personnaliser votre expérience.",
   },
 ];
 
@@ -238,7 +238,7 @@ export default function OnboardingModal() {
           <div className="px-7 pb-6">
             <div className="flex justify-center gap-2 mb-5">
               {Array.from({ length: total }).map((_, i) => (
-                <button key={i} onClick={() => goTo(i)} aria-label={`Etape ${i + 1}`}>
+                <button key={i} onClick={() => goTo(i)} aria-label={`Étape ${i + 1}`}>
                   <div
                     className={`rounded-full transition-all duration-300 ${
                       i === step ? "bg-navy w-7 h-2" : "bg-navy/15 w-2 h-2 hover:bg-navy/30"

@@ -31,7 +31,7 @@ export default function ResetPasswordPage() {
 
     const verifyToken = async () => {
       if (!token) {
-        setError("Lien de reinitialisation manquant.");
+        setError("Lien de réinitialisation manquant.");
         setChecking(false);
         return;
       }
@@ -42,7 +42,7 @@ export default function ResetPasswordPage() {
       } catch (err) {
         if (mounted) {
           setError(
-            err.response?.data?.error || "Lien de reinitialisation invalide.",
+            err.response?.data?.error || "Lien de réinitialisation invalide.",
           );
         }
       } finally {
@@ -83,7 +83,7 @@ export default function ResetPasswordPage() {
     } catch (err) {
       setError(
         err.response?.data?.error ||
-          "Impossible de reinitialiser le mot de passe.",
+          "Impossible de réinitialiser le mot de passe.",
       );
     } finally {
       setLoading(false);

@@ -114,21 +114,21 @@ export default function RegisterPage() {
 
   const validate = () => {
     if (!form.nom.trim()) return "Le nom est requis.";
-    if (!form.prenom.trim()) return "Le prenom est requis.";
+    if (!form.prenom.trim()) return "Le prénom est requis.";
     if (!form.email.trim()) return "L'email est requis.";
-    if (!form.ref.trim()) return "La reference est requise.";
+    if (!form.ref.trim()) return "La référence est requise.";
     if (!form.pseudo.trim()) return "Le pseudo est requis.";
     if (!form.password) return "Le mot de passe est requis.";
     if (form.password.length < 6)
-      return "Le mot de passe doit faire au moins 6 caracteres.";
+      return "Le mot de passe doit faire au moins 6 caractères.";
     if (form.password !== form.confirmPassword)
       return "Les mots de passe ne correspondent pas.";
     if (!validateRegisterEmail(form.email, form.role)) {
       if (form.role === "student")
-        return "Format email etudiant : hei.prenom@gmail.com";
+        return "Format email étudiant : hei.prenom@gmail.com";
     }
     if (form.role === "teacher" && form.ues.length === 0)
-      return "Veuillez selectionner au moins une UE.";
+      return "Veuillez sélectionner au moins une UE.";
     return null;
   };
 
@@ -168,8 +168,8 @@ export default function RegisterPage() {
   return (
     <AuthShell
       headline="Rejoignez"
-      headlineAccent="la communauté !"
-      sub="Créez votre compte pour interagir avec la tribu HEI."
+      headlineAccent="la tribu !"
+      sub="Créez votre compte pour retrouver toute l'école au même endroit."
       cardTitle="Inscription sur invitation"
       cardSub="Code requis -- "
       title="Créer un compte"

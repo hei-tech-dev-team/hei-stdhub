@@ -35,7 +35,7 @@ export default function ForgotPasswordPage() {
     setError("");
     try {
       await api.post("/auth/forgot-password", { email: trimmed });
-      setMessage("Verifiez vos notifications.");
+      setMessage("Vérifiez vos notifications.");
       setStep("code");
     } catch (err) {
       setError(err.response?.data?.error || "Erreur lors de l'envoi du code.");
@@ -54,7 +54,7 @@ export default function ForgotPasswordPage() {
       await api.post("/auth/forgot-password", {
         email: email.trim(),
       });
-      setMessage("Nouveau code envoye. Verifiez vos notifications.");
+      setMessage("Nouveau code envoyé. Vérifiez vos notifications.");
       inputRefs.current[0]?.focus();
     } catch (err) {
       setError(err.response?.data?.error || "Erreur lors de l'envoi.");
@@ -119,7 +119,7 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     const code = codeDigits.join("");
     if (code.length !== 6) {
-      setError("Veuillez entrer le code a 6 caracteres.");
+      setError("Veuillez entrer le code à 6 caractères.");
       return;
     }
     setLoading(true);
@@ -146,7 +146,7 @@ export default function ForgotPasswordPage() {
       headlineAccent="oublié ?"
       sub={
         step === "email"
-          ? "Reinitialiser votre mot de passe pour retrouver la tribu HEI."
+          ? "Réinitialisez votre mot de passe pour retrouver la tribu HEI."
           : "Entrez le code reçu dans vos notifications."
       }
       cardTitle="Réinitialisation en un clic"
