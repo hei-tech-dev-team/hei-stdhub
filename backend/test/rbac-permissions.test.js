@@ -57,6 +57,7 @@ const ROLE_LIST_ACTIONS = [
   ["suggestion:review", "suggestion", ["bde"]],
   ["suggestion:confirm", "suggestion", ["bde"]],
   ["suggestion:report", "suggestion", ["bde", "admin"]],
+  ["suggestion:author", "suggestion", ["developer"]],
   ["supportTicket:read", "supportTicket", ["admin", "developer"]],
   ["supportTicket:update", "supportTicket", ["admin", "developer"]],
   ["supportTicket:respond", "supportTicket", ["admin", "developer"]],

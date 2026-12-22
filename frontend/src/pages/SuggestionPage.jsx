@@ -198,7 +198,8 @@ export default function SuggestionPage() {
                     l'examine. Elle peut être acceptée, mise en discussion, ou refusée avec une justification.
                     Tu seras notifié par email dès qu'une décision est prise.{" "}
                     <strong className="text-navy">Envoi anonyme :</strong> ton identité ne sera pas visible par
-                    le BDE.
+                    le BDE. En cas d'abus seulement, un développeur peut la consulter, et chaque
+                    consultation est enregistrée.
                   </p>
                 </div>
               </div>

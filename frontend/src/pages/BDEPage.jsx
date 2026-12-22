@@ -543,14 +543,14 @@ export default function BDEPage() {
                 <div className="bg-white rounded-2xl border border-gray-100 p-5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <p className="text-gray-500 text-sm max-w-lg">
                     Glissez-déposez les suggestions dans les colonnes, puis
-                    confirmez pour générer le rapport PDF et le partager dans le
-                    chat.
+                    confirmez pour générer le rapport PDF et publier une
+                    annonce du BDE.
                   </p>
                   <div className="flex flex-col items-end gap-2 shrink-0">
                     {done && (
                       <div className="flex items-center gap-2 text-emerald-600 text-sm font-semibold bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-200">
                         <FontAwesomeIcon icon={faCheckCircle} />
-                        PDF téléchargé & partagé dans le chat !
+                        PDF téléchargé & annonce publiée !
                       </div>
                     )}
                     <button
@@ -719,8 +719,8 @@ export default function BDEPage() {
               Justification du refus
             </h3>
             <p className="text-gray-400 text-sm mb-4">
-              Cette justification apparaîtra dans le rapport PDF partagé dans le
-              chat.
+              Cette justification apparaîtra dans le rapport PDF et dans
+              l'annonce du BDE.
             </p>
             {error && (
               <div className="bg-red-50 border border-red-200 text-red-600 text-xs px-3 py-2 rounded-lg mb-3">

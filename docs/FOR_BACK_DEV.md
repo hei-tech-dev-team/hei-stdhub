@@ -20,7 +20,7 @@ backend/
 │   ├── admin.js              # 12 endpoints — stats, next-pseudo, users (list, role, email, delete, role-upgrade, ues), invitations (CRUD + bulk)
 │   ├── supports.js           # 3 endpoints — list by UE, create, delete (teacher/admin)
 │   ├── messages.js           # 14 endpoints — search, contacts, global, private, send, seen, upload, unread, global/read, delete, favorites (list/add/remove)
-│   ├── suggestions.js        # 5 endpoints — submit, list (BDE), patch status, confirm (post to chat), report (PDF)
+│   ├── suggestions.js        # 6 endpoints — submit, list (BDE), patch status, reveal author (dev), confirm (announcement), report (PDF)
 │   ├── push.js               # 5 endpoints — subscribe, unsubscribe, list notifications, mark read, unread count
 │   └── pings.js              # 4 endpoints — send, list, accept, refuse
 ├── services/
@@ -201,14 +201,15 @@ Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscrip
 
 ---
 
-## `routes/suggestions.js` — BDE Suggestions (5 endpoints)
+## `routes/suggestions.js` — BDE Suggestions (6 endpoints)
 
 | Route | Auth | Role | Input | Description |
 |-------|------|------|-------|-------------|
 | POST `/` | Yes | student/teacher/admin | `{ titre, contenu, anonyme }` | Profanity filter |
 | GET `/` | Yes | bde | `?limit=&offset=` | Anonymizes nom/prenom/email/ref |
 | PATCH `/:id` | Yes | bde | `{ statut, justification? }` | statut: recu/accepte/a_discuter/refuse, refuse requires justification |
-| POST `/confirm` | Yes | bde | — | Fetch processed, build chat msg, INSERT global message, DELETE all suggestions |
+| POST `/confirm` | Yes | bde | — | Publishes a summary announcement signed "BDE" and archives the processed suggestions |
+| POST `/:id/author` | Yes | developer | `{ reason }` | Reveals an anonymous author (abuse only); always written to `admin_audit_log` |
 | POST `/report` | Yes | bde/admin | `{ suggestions }` | Generate PDF via jsPDF |
 
 ---
@@ -269,7 +270,7 @@ Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscrip
 - `supports` — id, ue (CHECK valid), label, url (https://), author_id
 - `messages` — id, sender_id, receiver_id (NULL for global), content (NOT NULL), is_global, seen, seen_at, created_at, indexes on sender/receiver/created
 - `global_chat_read` — user_id (PK, FK), last_read_msg_id, updated_at
-- `suggestions` — id, student_id, titre, contenu, anonyme, statut (recu/accepte/a_discuter/refuse), justification, created_at, updated_at
+- `suggestions` — id, student_id (NULL when anonymous), anonymous_author (encrypted), titre, contenu, anonyme, statut (recu/accepte/a_discuter/refuse), justification, created_at, updated_at
 - `invitations` — id, code (UNIQUE), role, max_uses, use_count, used_by, created_by, expires_at
 - `push_subscriptions` — id, user_id (FK), endpoint, auth_key, p256dh_key, UNIQUE(user_id, endpoint)
 - `push_notifications` — id, user_id (FK), type, title, body, data (JSONB), is_read, created_at
