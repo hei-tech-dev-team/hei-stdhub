@@ -133,7 +133,7 @@ router.get("/", auth, requirePermission("post:read", "post"), async (req, res) =
         if (rawCursorDate && !isNaN(Date.parse(rawCursorDate)) && cursorId) {
             const dateParam = addParam(rawCursorDate);
             const idParam = addParam(cursorId);
-            conditions.push(`(p.created_at, p.id) < (${dateParam}::timestamptz, ${idParam}::integer)`);
+            conditions.push(`(p.created_at, p.id) < (${dateParam}::timestamptz, ${idParam}::uuid)`);
         }
 
         const query = `
