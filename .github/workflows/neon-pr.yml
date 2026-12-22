@@ -1,0 +1,65 @@
+name: Neon
+
+# Each PR gets its own short-lived database on Neon (#144), in the separate
+# hei-stdhub-ci project: no production data, and its key cannot reach production.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Neon — schema and login on a PR branch
+    # Forks and Dependabot do not receive the repository secrets.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NODE_ENV: test
+      CLIENT_URL: http://localhost:5173
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Generate ephemeral secrets and the branch expiry
+        run: |
+          {
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "DATA_KEY=$(openssl rand -base64 32)"
+            echo "BRANCH_EXPIRES_AT=$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)"
+            node -e 'const k=require("web-push").generateVAPIDKeys();console.log("VAPID_PUBLIC_KEY="+k.publicKey);console.log("VAPID_PRIVATE_KEY="+k.privateKey)'
+          } >> "$GITHUB_ENV"
+      - name: Create the database branch
+        id: branch
+        uses: neondatabase/create-branch-action@72ed4f69a12b6be9c16aebfad893f6a21e9aba8b # v6.4.0
+        with:
+          project_id: ${{ vars.NEON_CI_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_CI_API_KEY }}
+          branch_name: pr-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Neon deletes it by itself if the last step never runs.
+          expires_at: ${{ env.BRANCH_EXPIRES_AT }}
+      - name: Load the schema and test accounts (direct URL)
+        env:
+          DATABASE_URL: ${{ steps.branch.outputs.db_url }}
+        run: |
+          psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f db/schema.sql
+          node db/seed.dev.js
+      - name: Test through the pooler, as in production
+        env:
+          DATABASE_URL: ${{ steps.branch.outputs.db_url_pooled }}
+        run: npx mocha test/db.test.js test/auth.test.js test/session.test.js
+      - name: Delete the database branch
+        if: ${{ always() && steps.branch.outputs.branch_id }}
+        uses: neondatabase/delete-branch-action@4468d825d5a88ef4012f1705a82f02ec3072f776 # v3.2.1
+        with:
+          project_id: ${{ vars.NEON_CI_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_CI_API_KEY }}
+          branch: ${{ steps.branch.outputs.branch_id }}
