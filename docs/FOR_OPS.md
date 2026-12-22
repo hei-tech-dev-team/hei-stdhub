@@ -15,7 +15,7 @@ Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
 
 - **Frontend**: Vercel, SPA rewrite all routes to `/index.html`
 - **Auth proxy**: Vercel function `frontend/api/auth/[...path].js`, same-origin `/api/auth/*` → Render
-- **Backend**: Render (free tier sleeps after inactivity, keep-alive ping via start.sh)
+- **Backend**: Render (free tier sleeps after inactivity, keep-alive ping by the `keep-alive.yml` workflow)
 - **Database**: Neon PostgreSQL (`aws-eu-central-1`). The app uses the pooled URL (`-pooler` host); schema work uses the direct URL
 - **File Storage**: Cloudinary (avatars, chat files)
 - **Push Notifications**: Web Push API (VAPID keys from the host environment in production — see `SECRET_ROTATION.md`)
@@ -54,7 +54,7 @@ session model.
 | `CLIENT_URL` | **Yes** | — | Frontend URL, main allowed CORS origin (localhost is allowed only outside production) |
 | `CORS_ORIGINS` | No | — | Extra allowed origins, comma-separated |
 | `NODE_ENV` | No | — | Set to `production` for prod |
-| `BACKEND_URL` | No | — | Self-ping URL for Render keep-alive |
+| `DATA_KEY` | **Yes** | — | 32 random bytes in base64, encrypts personal data at rest. Never change it by hand (see `SECRET_ROTATION.md`) |
 | `VAPID_PUBLIC_KEY` | **Yes** | — | Required in every environment (nothing is generated at runtime) — the server exits without it. Generate once with `npx web-push generate-vapid-keys` |
 | `VAPID_PRIVATE_KEY` | **Yes** | — | Required in every environment |
 | `CLOUDINARY_CLOUD_NAME` | No | — | Cloudinary cloud name |
@@ -182,7 +182,6 @@ first-party; API and Socket.IO calls still go directly to Render.
 # Build command: npm install
 # Start command: npm start
 # Health check: /api/health
-# start.sh handles keep-alive ping
 ```
 
 ---
@@ -225,15 +224,8 @@ cd backend && npm start 2>&1
 
 ### Keep-Alive
 
-`start.sh` runs a keep-alive loop that pings the backend every 14 minutes:
-```bash
-while true; do
-  curl -s $BACKEND_URL/api/health > /dev/null 2>&1
-  sleep 840  # 14 minutes
-done
-```
-
-Ensure `BACKEND_URL` env var is set.
+The scheduled workflow `.github/workflows/keep-alive.yml` pings `/api/health`.
+Update the URL there if the Render service changes.
 
 ---
 

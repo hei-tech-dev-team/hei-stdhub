@@ -396,7 +396,7 @@ export default function JarvisScanAnimation({ onComplete, duration = 3500 }) {
           className="text-sm font-semibold tracking-widest uppercase animate-pulse"
           style={{ color: GOLD_LIGHT }}
         >
-          Verification d&apos;identite...
+          Vérification d&apos;identité...
         </p>
       </div>
     </div>

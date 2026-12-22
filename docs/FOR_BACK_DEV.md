@@ -5,7 +5,7 @@
 ```
 backend/
 ├── server.js                 # Express entry, Socket.IO, rate limiting, VAPID, schema migrations
-├── start.sh                  # Production startup (keep-alive ping)
+├── start.sh                  # Production startup
 ├── db/
 │   ├── index.js              # PostgreSQL pool (max: 25)
 │   ├── schema.sql            # The whole schema, PostgreSQL 18 (destructive: drops everything first)
@@ -163,10 +163,8 @@ Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscrip
 
 ---
 
-### UE by Level
-- L1: 13 UEs (WEB1, PROG1, SYS1, DONNEES1, THEORIE1-P1, THEORIE1-P2, WEB2, PROG2-POO, PROG2-API, SYS2, MGT1, DONNEES2, IA1)
-- L2: 5 UEs (WEB3, PROG3, MGT2, PROG4, SYS3)
-- L3: 4 UEs (MOB1, PROG5, SECU1, SECU2)
+### Course units
+No year or level is stored (#177): WEB1, PROG1, SYS1, DONNEES1, THEORIE1-P1, THEORIE1-P2, WEB2, PROG2-POO, PROG2-API, SYS2, MGT1, DONNEES2, IA1, WEB3, PROG3, MGT2, PROG4, SYS3, MOB1, PROG5, SECU1, SECU2, plus the ones in `custom_ues`.
 
 ---
 

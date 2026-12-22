@@ -1,3 +1,5 @@
+const fs = require("fs");
+const path = require("path");
 const { expect } = require("chai");
 const { validateConfig } = require("../services/config");
 
@@ -33,5 +35,20 @@ describe("CONFIG — startup validation (#189)", () => {
 
   it("refuses a DATABASE_URL that is not a postgres URL", () => {
     expect(validateConfig({ ...valid, DATABASE_URL: "mysql://x" })).to.have.length(1);
+  });
+
+  it("documents every variable the backend reads in .env.example", () => {
+    const root = path.join(__dirname, "../..");
+    const documented = fs.readFileSync(path.join(root, ".env.example"), "utf8");
+    const sources = fs
+      .readdirSync(path.join(root, "backend"), { recursive: true })
+      .filter((f) => f.endsWith(".js") && !/^(node_modules|test|uploads)\b/.test(f));
+    const used = new Set(
+      sources.flatMap((f) =>
+        [...fs.readFileSync(path.join(root, "backend", f), "utf8").matchAll(/process\.env\.([A-Z0-9_]+)/g)].map((m) => m[1]),
+      ),
+    );
+    expect(used).to.include("DATABASE_URL");
+    expect([...used].filter((name) => !new RegExp(`^(# )?${name}=`, "m").test(documented))).to.deep.equal([]);
   });
 });

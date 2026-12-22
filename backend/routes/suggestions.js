@@ -225,7 +225,7 @@ router.post("/report", auth, requirePermission("suggestion:report", "suggestion"
     res.send(buf);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ error: "Erreur generation PDF." });
+    res.status(500).json({ error: "Erreur de génération du PDF." });
   }
 });
 
