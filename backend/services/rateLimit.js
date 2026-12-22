@@ -62,8 +62,25 @@ function limiter({ name, ...options }) {
 /** Key for limiters placed after `auth`: one budget per account, whatever the IP. */
 const byUser = (req) => `user:${req.user.id}`;
 
+/**
+ * Adds `amount` to a budget of `max` per window (upload bytes, #138). Returns false, and counts
+ * nothing, when it does not fit. One statement, so parallel requests cannot overshoot.
+ */
+async function consumeBudget(key, amount, max, windowMs) {
+  const { rowCount } = await db.query(
+    `INSERT INTO rate_limits (key, hits, reset_at)
+     SELECT $1, $2::int, NOW() + $4 * INTERVAL '1 millisecond' WHERE $2::int <= $3::int
+     ON CONFLICT (key) DO UPDATE SET
+       hits = CASE WHEN rate_limits.reset_at <= NOW() THEN EXCLUDED.hits ELSE rate_limits.hits + EXCLUDED.hits END,
+       reset_at = CASE WHEN rate_limits.reset_at <= NOW() THEN EXCLUDED.reset_at ELSE rate_limits.reset_at END
+     WHERE rate_limits.reset_at <= NOW() OR rate_limits.hits + EXCLUDED.hits <= $3::int`,
+    [lookup(key), amount, max, windowMs],
+  );
+  return rowCount === 1;
+}
+
 async function purgeExpiredRateLimits() {
   await db.query("DELETE FROM rate_limits WHERE reset_at < NOW()");
 }
 
-module.exports = { limiter, byUser, PgStore, purgeExpiredRateLimits };
+module.exports = { limiter, byUser, consumeBudget, PgStore, purgeExpiredRateLimits };

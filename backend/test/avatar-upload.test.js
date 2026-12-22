@@ -1,5 +1,6 @@
 const chai = require("chai");
 const request = require("supertest");
+const sharp = require("sharp");
 const app = require("../server");
 
 const { expect } = chai;
@@ -41,6 +42,26 @@ describe("AUTH — PATCH /avatar only accepts images", () => {
     const res = await upload(PNG_1X1, "avatar.html", "image/png");
     expect(res.status).to.equal(200);
     expect(res.body.avatar).to.match(/\/uploads\/avatars\/[0-9a-f]{32}\.png$/);
+  });
+
+  it("rejects HTML announced as a PNG", async () => {
+    const res = await upload(Buffer.from("<script>alert(1)</script>"), "avatar.png", "image/png");
+    expect(res.status).to.equal(400);
+  });
+
+  it("rejects a document", async () => {
+    const res = await upload(Buffer.from("%PDF-1.7"), "cv.pdf", "application/pdf");
+    expect(res.status).to.equal(400);
+    expect(res.body.error).to.include("Format d'image");
+  });
+
+  it("crops the picture to 200x200", async () => {
+    const picture = await sharp({ create: { width: 300, height: 500, channels: 3, background: "red" } }).jpeg().toBuffer();
+    const res = await upload(picture, "me.jpg", "image/jpeg");
+    expect(res.status).to.equal(200);
+    const file = await request(app).get(new URL(res.body.avatar).pathname);
+    const { width, height } = await sharp(file.body).metadata();
+    expect([width, height]).to.deep.equal([200, 200]);
   });
 
   it("serves uploads with nosniff and a sandbox CSP", async () => {
