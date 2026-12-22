@@ -138,47 +138,22 @@ const sendPasswordResetEmail = async ({ user, token }) => {
       <p>Si vous n'\u00eates pas \u00e0 l'origine de cette demande, ignorez cet email.</p>
     `;
 
-  if (process.env.RESEND_API_KEY) {
-    try {
-      const result = await sendWithResend({ user, subject, text, html });
-      console.info("Email de r\u00e9initialisation envoy\u00e9 via Resend \u00e0 " + user.email);
-      return { skipped: false, provider: "resend", result, resetUrl };
-    } catch (resendErr) {
-      console.error("Resend failed, trying SMTP:", resendErr.message);
-    }
-  }
-
-  const transporter = await createTransport();
-  if (transporter) {
-    try {
-      await transporter.sendMail({
-        from: getFromAddress(),
-        to: user.email,
-        subject,
-        text,
-        html,
-      });
-      console.info("Email de r\u00e9initialisation envoy\u00e9 via SMTP \u00e0 " + user.email);
-      return { skipped: false, resetUrl };
-    } catch (smtpErr) {
-      console.error("SMTP also failed:", smtpErr.message);
-    }
-  }
-
-  console.info("Aucun email envoy\u00e9 \u00e0 " + user.email + " (aucun fournisseur fonctionnel). Lien: " + resetUrl);
-  return { skipped: true, resetUrl, logUrl: resetUrl };
+  const result = await sendEmail({ user, subject, text, html });
+  // The link opens the account: only a developer without a mailbox may see it in logs.
+  if (result.skipped && process.env.NODE_ENV !== "production") console.info("Lien de r\u00e9initialisation : " + resetUrl);
+  return result;
 };
 
+// Logs never name the recipient: providers can repeat the address in their errors.
 const sendEmail = async ({ user, subject, text, html }) => {
   if (!user?.email?.trim()) throw new Error("User email is required");
 
   if (process.env.RESEND_API_KEY) {
     try {
       const result = await sendWithResend({ user, subject, text, html });
-      console.info("Email envoy\u00e9 via Resend \u00e0 " + user.email);
       return { skipped: false, provider: "resend", result };
     } catch (resendErr) {
-      console.error("Resend failed, trying SMTP:", resendErr.message);
+      console.error("Resend failed, trying SMTP:", resendErr.message.replaceAll(user.email, "[email]"));
     }
   }
 
@@ -192,14 +167,13 @@ const sendEmail = async ({ user, subject, text, html }) => {
         text,
         html,
       });
-      console.info("Email envoy\u00e9 via SMTP \u00e0 " + user.email);
       return { skipped: false };
     } catch (smtpErr) {
-      console.error("SMTP also failed:", smtpErr.message);
+      console.error("SMTP failed:", smtpErr.message.replaceAll(user.email, "[email]"));
     }
   }
 
-  console.info("Email non envoy\u00e9 \u00e0 " + user.email + " (aucun fournisseur fonctionnel)");
+  console.error("Email non envoy\u00e9 : aucun fournisseur fonctionnel.");
   return { skipped: true };
 };
 
