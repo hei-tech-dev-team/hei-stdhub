@@ -40,7 +40,7 @@ Full-stack web platform for **HEI Madagascar** (school). Students browse course 
 
 ### Deployment
 - Frontend: Vercel (SPA rewrites and security headers in frontend/vercel.json)
-- Backend: Render (keep-alive ping via start.sh)
+- Backend: Render (keep-alive ping by the `keep-alive.yml` workflow)
 
 ---
 
@@ -227,7 +227,6 @@ Render, and the rotation procedure is in `SECRET_ROTATION.md`.
 | JWT_SECRET | **Yes** | — | JWT signing secret |
 | CLIENT_URL | **Yes** | — | Frontend URL for CORS |
 | NODE_ENV | No | — | Set to `production` for prod |
-| BACKEND_URL | No | — | Self-ping URL for Render keep-alive |
 | VAPID_PUBLIC_KEY | Yes | — | VAPID public key (`node scripts/rotate-secrets.js`) |
 | VAPID_PRIVATE_KEY | Yes | — | VAPID private key |
 | CLOUDINARY_* | No | — | Cloudinary config (3 vars) |

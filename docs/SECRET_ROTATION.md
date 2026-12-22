@@ -189,18 +189,48 @@ Checklist:
 - [ ] Old Google API key deleted
 - [ ] No Google key in Render, GitHub or `.env.example`
 
-## 8. Store the new values in the right place
+## 8. Rotate the auth proxy secret
+
+`AUTH_PROXY_SECRET` lets Render trust the client IP sent by the Vercel proxy.
+It must be identical on both sides.
+
+1. Generate a value: `openssl rand -base64 32`.
+2. Set it in **Vercel → Settings → Environment Variables** and in
+   **Render → Environment**, then redeploy both.
+3. While the two values differ, login keeps working, but every user shares the
+   proxy's IP for rate limits and in the session list.
+4. Verify: log in, then check that the session list shows your own IP.
+
+Checklist:
+
+- [ ] Same new `AUTH_PROXY_SECRET` on Vercel and Render, both redeployed
+
+## 9. `DATA_KEY`: do not rotate by hand
+
+`DATA_KEY` encrypts personal data and also keys the email lookups. **Changing
+it in Render makes every name, email and message unreadable and blocks login by
+email.** Rotation needs a script that re-encrypts every table; it does not
+exist yet.
+
+- Keep a copy in the password manager. If it is lost, the data is lost.
+- If it leaks, rotate the database password first (section 3): the key is
+  useless without the data. Then write and run the re-encryption script during a
+  maintenance window.
+
+## 10. Store the new values in the right place
 
 - **Runtime secrets:** Render → Environment. This is what the backend reads.
 - **CI/CD secrets:** GitHub → Settings → Environments → Production. Keep only
   what the workflows actually need (`DATABASE_URL_DIRECT`,
-  `BACKEND_DEPLOY_HOOK_URL`, and any future deploy credentials).
+  `BACKEND_DEPLOY_HOOK_URL`, and any future deploy credentials). None is set
+  today: Render and Vercel deploy `main` through their own Git integration.
+- **Vercel proxy:** `API_URL` and `AUTH_PROXY_SECRET` in the project settings.
 - **Local development:** an ignored `.env` with local-only values. Never copy
   production values into it.
 - **Password manager:** record which value was rotated, when, and by whom. Do
   not record the secret in the repository or in a ticket.
 
-## 9. Verify before closing #127
+## 11. Verify before closing #127
 
 Run through this list after the deployment:
 
@@ -228,7 +258,7 @@ Run through this list after the deployment:
 - **#130** — purge `backend/.env` and `frontend/.env` from all history and
   force-push; every contributor must re-clone.
 - **#144** — Neon: branch-per-PR databases in CI and a compute usage alert.
-- **#189** — typed config validation, VAPID from env only, no hardcoded DB
-  fallbacks.
+- **#140** — move the startup validation (`backend/services/config.js`) to zod with
+  the API schemas.
 - **#202** — remove the legacy SMTP/Resend flow.
 - **#150** — remove `scripts/doc_sync.py` and `GOOGLE_API_KEY`.

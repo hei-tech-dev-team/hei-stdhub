@@ -5,7 +5,7 @@
 ```
 backend/
 ├── server.js                 # Express entry, Socket.IO, rate limiting, VAPID, schema migrations
-├── start.sh                  # Production startup (keep-alive ping)
+├── start.sh                  # Production startup
 ├── db/
 │   ├── index.js              # PostgreSQL pool (max: 25)
 │   ├── schema.sql            # The whole schema, PostgreSQL 18 (destructive: drops everything first)
