@@ -4,7 +4,8 @@ const { encrypt } = require("./crypto");
 /**
  * Persists a privileged action (role/email change, deletion, invitations...)
  * so that admin and developer activity can be reviewed after the fact.
- * Never throws: a logging failure must not break the action itself.
+ * Never throws: a logging failure must not break the action itself. Returns false
+ * on failure, for actions that must not happen without a trace.
  */
 async function logAdminAction(req, action, targetId = null, details = {}) {
   try {
@@ -21,8 +22,10 @@ async function logAdminAction(req, action, targetId = null, details = {}) {
         encrypt(req.clientIp || req.ip || null),
       ],
     );
+    return true;
   } catch (err) {
     console.error(`[audit] failed to record ${action}:`, err.message);
+    return false;
   }
 }
 

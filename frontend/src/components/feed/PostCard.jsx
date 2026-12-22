@@ -16,7 +16,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
     const [error, setError] = useState("");
 
     const author = post.author || {};
-    const isDeletedUser = !post.author_id || !author.id;
+    const isDeletedUser = !post.as_bde && (!post.author_id || !author.id);
     const authorName = isDeletedUser ? "Utilisateur supprimé" : author.pseudo || "Membre";
 
     const canManage = !isDeletedUser && can(currentUser, "post:edit", "post", {
@@ -66,7 +66,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                                         <AuthorAvatar name={authorName} avatar={author.avatar} />
                                     </Link>
                                 ) : (
-                                    <AuthorAvatar name={authorName} deleted={true} />
+                                    <AuthorAvatar name={authorName} deleted={isDeletedUser} />
                                 )}
 
                                 <div>
@@ -79,7 +79,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                                                 {authorName}
                                             </Link>
                                         ) : (
-                                            <span className="font-medium text-gray-400 text-sm">{authorName}</span>
+                                            <span className={isDeletedUser ? "font-medium text-gray-400 text-sm" : "font-semibold text-navy text-sm"}>{authorName}</span>
                                         )}
                                         {post.type === "announcement" && (
                                             <span className="px-2 py-0.5 rounded-full bg-gold/15 text-navy font-medium text-[10px] flex items-center gap-1">
