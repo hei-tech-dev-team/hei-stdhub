@@ -18,17 +18,15 @@
   "type": "commonjs",
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "cloudinary": "^2.10.0",
+    "cloudinary": "^2.12.0",
     "compression": "^1.8.1",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.2.1",
-    "express-rate-limit": "^8.5.2",
-    "fs-extra": "^11.2.0",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "jspdf": "^4.2.1",
-    "mime-types": "^2.1.35",
     "multer": "^2.0.2",
     "multer-storage-cloudinary": "^2.2.1",
     "node-cron": "^4.5.0",
@@ -38,11 +36,19 @@
     "web-push": "^4.0.0"
   },
   "devDependencies": {
-    "axios": "^1.16.0",
     "chai": "^6.2.2",
     "mocha": "^12.0.3",
     "nodemon": "^3.1.14",
     "socket.io-client": "^4.8.3",
     "supertest": "^7.2.2"
+  },
+  "overrides": {
+    "mocha": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
+    },
+    "nodemon": {
+      "minimatch": "^11.0.8"
+    }
   }
 }
