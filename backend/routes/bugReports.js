@@ -18,7 +18,7 @@ router.post("/", auth, requirePermission("bugReport:create", "bugReport"), maxLe
     return res.status(400).json({ error: "Titre et description requis." });
   const validSeverities = ["low", "medium", "high", "critical"];
   if (severity && !validSeverities.includes(severity))
-    return res.status(400).json({ error: "Severite invalide." });
+    return res.status(400).json({ error: "Sévérité invalide." });
 
   try {
     const { rows } = await db.query(

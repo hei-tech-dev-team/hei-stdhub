@@ -40,7 +40,7 @@ function generateSuggestionReport(suggestions) {
     doc.setFontSize(7);
     doc.setFont("helvetica", "normal");
     doc.text(
-      `Haute Ecole d'Informatique-HEI hei.school, BDE Bureau Des Etudiants — ${year}`,
+      `Haute École d'Informatique-HEI hei.school, BDE Bureau Des Étudiants — ${year}`,
       margin,
       pageH - 6,
     );

@@ -173,7 +173,7 @@ const resetPasswordLimiter = limiter({
   name: "reset-password",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 6,
-  message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
+  message: { error: "Trop de tentatives, merci de réessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: clientKey,
@@ -561,7 +561,7 @@ const forgotPasswordLimiter = limiter({
   name: "forgot-password",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 4,
-  message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
+  message: { error: "Trop de tentatives, merci de réessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: clientKey,
@@ -640,7 +640,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
       [emailLookup(email)],
     );
 
-    const generic = { message: "Si un compte existe, un code vous sera envoye." };
+    const generic = { message: "Si un compte existe, un code vous sera envoyé." };
     if (!rows.length) return res.json(generic);
 
     const user = openRow(rows[0], USER_FIELDS);
@@ -657,7 +657,7 @@ router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
     );
 
     sendPushToUser(user.id, {
-      title: "Code de reinitialisation",
+      title: "Code de réinitialisation",
       body: `Votre code: ${code}`,
       tag: `reset-${user.id}`,
       type: "reset-code",
@@ -683,7 +683,7 @@ const verifyCodeLimiter = limiter({
   name: "verify-code-email",
   windowMs: 5 * 60 * 1000,
   max: process.env.NODE_ENV === "test" ? 10000 : 6,
-  message: { error: "Trop de tentatives, Merci de reessayer dans 5 minutes." },
+  message: { error: "Trop de tentatives, merci de réessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => req.body.email?.trim().toLowerCase() || clientKey(req),
@@ -713,7 +713,7 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
     );
 
     if (!tokens.length)
-      return res.status(400).json({ error: "Code invalide ou expire." });
+      return res.status(400).json({ error: "Code invalide ou expiré." });
 
     await db.query(
       "UPDATE password_reset_tokens SET used_at=NOW() WHERE id=$1",
@@ -728,7 +728,7 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
       [userId, resetTokenHash],
     );
 
-    res.json({ token: resetToken, message: "Code valide. Vous pouvez reinitialiser votre mot de passe." });
+    res.json({ token: resetToken, message: "Code valide. Vous pouvez réinitialiser votre mot de passe." });
   } catch (err) {
     console.error("forgot-password/verify-code error:", err?.message || err);
     res.status(500).json({ error: "Erreur serveur." });

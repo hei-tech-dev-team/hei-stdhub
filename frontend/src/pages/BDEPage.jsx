@@ -90,7 +90,7 @@ const generatePDF = (suggestions) => {
     doc.setTextColor(140, 150, 170);
     doc.setFontSize(7);
     doc.setFont("helvetica", "normal");
-    doc.text(`Haute Ecole d'Informatique-HEI hei.school, BDE Bureau Des Etudiants — ${year}`, margin, pageH - 6);
+    doc.text(`Haute École d'Informatique-HEI hei.school, BDE Bureau Des Étudiants — ${year}`, margin, pageH - 6);
     doc.text(`Page ${pageNum}/${totalPages}`, pageW - margin, pageH - 6, { align: "right" });
   };
 

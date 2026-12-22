@@ -30,7 +30,7 @@ export default function LoginPage() {
       setError(
         err.response?.data?.error ||
           err.userMessage ||
-          "Erreur de connexion, reessayez.",
+          "Erreur de connexion, réessayez.",
       );
     } finally {
       setLoading(false);
@@ -41,7 +41,7 @@ export default function LoginPage() {
     <AuthShell
       headline="Bon retour sur "
       headlineAccent="HEI STDhub"
-      sub="Interagissez avec la tribu HEI sans moderation, Creez de nouvelles amities et renforcez les existantes ."
+      sub="Interagissez avec la tribu HEI sans modération, créez de nouvelles amitiés et renforcez les existantes."
       cardTitle="HEI TRIBU"
       cardSub="Mais sous un nouvel angle"
       title="Connexion"

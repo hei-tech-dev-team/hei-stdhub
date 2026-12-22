@@ -149,7 +149,7 @@ gold accents, single Quicksand font).
 
 ### `ArchivesPage.jsx`
 - Navbar("Archives de cours") + ArchiveGrid
-- UEs grouped by year (L1/L2/L3), click opens side panel with support links
+- UEs in a single list, no level grouping (#177); click opens side panel with support links
 
 ### `ChatPage.jsx`
 - Dark gradient full-height background + ChatLayout
