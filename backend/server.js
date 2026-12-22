@@ -209,7 +209,7 @@ io.on("connection", (socket) => {
     if (eventCount > SOCKET_RATE_MAX) {
       if (eventCount === SOCKET_RATE_MAX + 1) {
         console.warn(`[socket ${socket.id}] rate limit exceeded (user ${socket.user?.id})`);
-        socket.emit("error", { message: "Trop d'evenements, ralentissez." });
+        socket.emit("error", { message: "Trop d'événements, ralentissez." });
       }
       return; // drop the event
     }
@@ -301,7 +301,7 @@ io.on("connection", (socket) => {
 
   socket.on("bde:join", () => {
     if (!canBde("bde:kanban:join")) {
-      socket.emit("error", { message: "Acces reserve au BDE." });
+      socket.emit("error", { message: "Accès réservé au BDE." });
       return;
     }
     socket.join("bde");

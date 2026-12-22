@@ -171,7 +171,7 @@ export default function RegisterPage() {
       headlineAccent="la tribu !"
       sub="Créez votre compte pour retrouver toute l'école au même endroit."
       cardTitle="Inscription sur invitation"
-      cardSub="Code requis -- "
+      cardSub="Code requis"
       title="Créer un compte"
       subtitle="Inscription sur invitation uniquement"
       footer={
@@ -193,7 +193,7 @@ export default function RegisterPage() {
               Accès sur invitation uniquement
             </p>
             <p className="text-gray-500 text-xs leading-relaxed">
-              Contactez l'equipe de STDhub à{" "}
+              Contactez l'équipe de STDhub à{" "}
               <a
                 href="mailto:stdhub.admin@gmail.com"
                 className="text-[#001948] hover:underline font-medium"
@@ -201,7 +201,7 @@ export default function RegisterPage() {
                 stdhub.admin@gmail.com
               </a>{" "}
               en précisant votre rôle. Un code d'invitation vous sera fourni
-              dans les plus bref delai.
+              dans les plus brefs délais.
             </p>
           </div>
 
