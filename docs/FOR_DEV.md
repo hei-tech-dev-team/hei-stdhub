@@ -311,7 +311,7 @@ npm run release:major   # 1.9.0 -> 2.0.0
 2. BDE Kanban: 4 columns (Reçu, Accepté, À discuter, Refusé).
 3. Drag-and-drop with mouse/touch, real-time sync via Socket.IO.
 4. Refuse requires justification.
-5. "Confirm & generate report" posts summary to global chat + generates PDF + deletes all suggestions.
+5. "Confirm & generate report" publishes an announcement signed "BDE" + generates PDF + archives the processed suggestions.
 
 ### Invitation Codes
 - Format: `HEI-STD-XXXXXX` (student), `HEI-PROF-XXXXXX` (teacher)

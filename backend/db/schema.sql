@@ -121,6 +121,7 @@ CREATE TABLE posts (
   title      VARCHAR(150),
   content    TEXT        NOT NULL,
   is_pinned  BOOLEAN     NOT NULL DEFAULT FALSE,
+  as_bde     BOOLEAN     NOT NULL DEFAULT FALSE, -- signed "BDE", no personal account (author_id NULL)
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ,
   deleted_at TIMESTAMPTZ,
@@ -240,7 +241,9 @@ CREATE INDEX idx_pings_receiver_pending ON pings(receiver_id) WHERE status = 'pe
 
 CREATE TABLE suggestions (
   id            UUID        PRIMARY KEY DEFAULT uuidv7(),
-  student_id    UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  student_id    UUID        NULL REFERENCES users(id) ON DELETE CASCADE,
+  -- Author id of an anonymous suggestion, encrypted: only POST /:id/author reads it (dev, audited).
+  anonymous_author TEXT     NULL,
   titre         TEXT        NOT NULL,
   contenu       TEXT        NOT NULL,
   anonyme       BOOLEAN     NOT NULL DEFAULT FALSE,
@@ -248,7 +251,10 @@ CREATE TABLE suggestions (
   justification TEXT        NULL,
   archived_at   TIMESTAMPTZ NULL,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT suggestions_author_matches_anonymity CHECK (
+    CASE WHEN anonyme THEN student_id IS NULL AND anonymous_author IS NOT NULL
+         ELSE student_id IS NOT NULL AND anonymous_author IS NULL END)
 );
 
 CREATE INDEX idx_suggestions_statut  ON suggestions(statut);

@@ -105,8 +105,9 @@ addRoles("suggestion:create", ["student", "teacher", "admin"]);
 // Read/review: bde only
 addRoles("suggestion:read", ["bde"]);
 addRoles("suggestion:review", ["bde"]); // change status / add justification
-addRoles("suggestion:confirm", ["bde"]); // confirm all & post to chat
+addRoles("suggestion:confirm", ["bde"]); // confirm all & publish the announcement
 addRoles("suggestion:report", ["bde", "admin"]); // generate PDF report
+addRoles("suggestion:author", ["developer"]); // reveal an anonymous author, audited (abuse only)
 
 // ============ SUPPORT TICKET (routes/supportTickets.js) ============
 // Create: any authenticated user

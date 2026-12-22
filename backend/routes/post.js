@@ -33,6 +33,7 @@ const POST_SELECT = `
         p.title,
         p.content,
         p.is_pinned,
+        p.as_bde,
         p.created_at,
         p.updated_at,
         p.author_id,
@@ -40,9 +41,9 @@ const POST_SELECT = `
         json_build_object(
             'id', u.id,
             'ref', u.ref,
-            'pseudo', u.pseudo,
+            'pseudo', CASE WHEN p.as_bde THEN 'BDE' ELSE u.pseudo END,
             'avatar', u.avatar,
-            'role', u.role
+            'role', CASE WHEN p.as_bde THEN 'bde' ELSE u.role::text END
         ) AS author,
         COALESCE(
             (
@@ -133,7 +134,7 @@ router.get("/", auth, requirePermission("post:read", "post"), async (req, res) =
         if (rawCursorDate && !isNaN(Date.parse(rawCursorDate)) && cursorId) {
             const dateParam = addParam(rawCursorDate);
             const idParam = addParam(cursorId);
-            conditions.push(`(p.created_at, p.id) < (${dateParam}::timestamptz, ${idParam}::integer)`);
+            conditions.push(`(p.created_at, p.id) < (${dateParam}::timestamptz, ${idParam}::uuid)`);
         }
 
         const query = `

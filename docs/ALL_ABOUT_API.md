@@ -212,7 +212,8 @@ The configured instance (`api/axios.js`) automatically:
 | POST | `/` | Yes | student/teacher/admin | Submit suggestion (profanity filtered) |
 | GET | `/` | Yes | bde | List suggestions (?limit=, ?offset=) |
 | PATCH | `/:id` | Yes | bde | Update suggestion status (recu/accepte/a_discuter/refuse) |
-| POST | `/confirm` | Yes | bde | Confirm round: post summary to global chat + delete all |
+| POST | `/confirm` | Yes | bde | Confirm round: publish a "BDE" announcement + archive |
+| POST | `/:id/author` | Yes | developer | Reveal an anonymous author (`{ reason }`, audited) |
 | POST | `/report` | Yes | bde/admin | Generate PDF report |
 
 ### Admin (`/api/admin`)

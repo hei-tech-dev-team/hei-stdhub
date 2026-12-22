@@ -6,7 +6,9 @@ const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const maxLength = require("../middleware/maxLength");
-const { encrypt, decrypt } = require("../services/crypto");
+const { encrypt, decrypt, openRow, USER_FIELDS } = require("../services/crypto");
+const { logAdminAction } = require("../services/auditLog");
+const { sendPushToAll } = require("../services/notificationService");
 
 // Explicit list: student_id must never reach the BDE, and nothing that could
 // identify the author of an anonymous suggestion either.
@@ -18,7 +20,7 @@ const AUTHOR_FIELDS = `
   CASE WHEN s.anonyme THEN '' ELSE u.ref END AS ref,
   CASE WHEN s.anonyme THEN NULL ELSE u.role::text END AS auteur_role`;
 const SELECT_WITH_AUTHOR = `SELECT ${SUGGESTION_FIELDS.split(", ").map((f) => `s.${f}`).join(", ")}, ${AUTHOR_FIELDS}
-  FROM suggestions s JOIN users u ON s.student_id = u.id`;
+  FROM suggestions s LEFT JOIN users u ON s.student_id = u.id`;
 
 // Text and author identity are encrypted at rest; anonymous ones stay blank.
 const open = (row) => ({
@@ -41,9 +43,11 @@ router.post("/", auth, requirePermission("suggestion:create", "suggestion"), max
 
   try {
     const { rows } = await db.query(
-      `INSERT INTO suggestions (student_id, titre, contenu, anonyme)
-       VALUES ($1, $2, $3, $4) RETURNING ${SUGGESTION_FIELDS}`,
-      [req.user.id, encrypt(titre.trim()), encrypt(contenu.trim()), anonyme === true],
+      `INSERT INTO suggestions (student_id, anonymous_author, titre, contenu, anonyme)
+       VALUES ($1, $2, $3, $4, $5) RETURNING ${SUGGESTION_FIELDS}`,
+      anonyme === true
+        ? [null, encrypt(req.user.id), encrypt(titre.trim()), encrypt(contenu.trim()), true]
+        : [req.user.id, null, encrypt(titre.trim()), encrypt(contenu.trim()), false],
     );
     res.status(201).json(open(rows[0]));
   } catch (err) {
@@ -105,68 +109,102 @@ router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"),
   }
 });
 
-router.post("/confirm", auth, requirePermission("suggestion:confirm", "suggestion"), async (req, res) => {
+// Abuse only: a developer can reveal an anonymous author, with a reason and never without a trace.
+router.post("/:id/author", auth, requirePermission("suggestion:author", "suggestion"), maxLength({ reason: 500 }), async (req, res) => {
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (!reason) return res.status(400).json({ error: "Motif requis." });
+
   try {
     const { rows } = await db.query(
-      `${SELECT_WITH_AUTHOR}
-       WHERE s.statut != 'recu' AND s.archived_at IS NULL
-       ORDER BY s.statut, s.created_at`,
+      "SELECT anonymous_author FROM suggestions WHERE id = $1 AND anonyme",
+      [req.params.id],
     );
-    const suggestions = rows.map(open);
+    if (!rows.length) return res.status(404).json({ error: "Suggestion anonyme introuvable." });
 
-    if (suggestions.length === 0)
-      return res
-        .status(400)
-        .json({ error: "Aucune suggestion traitée à confirmer." });
+    if (!(await logAdminAction(req, "suggestion.author.reveal", req.params.id, { reason })))
+      return res.status(500).json({ error: "Erreur serveur." });
 
-    const date = new Date().toLocaleDateString("fr-FR");
-    const acceptes = suggestions.filter((s) => s.statut === "accepte");
-    const aDiscuter = suggestions.filter((s) => s.statut === "a_discuter");
-    const refuses = suggestions.filter((s) => s.statut === "refuse");
-
-    let chatMsg = `*Retour du BDE — ${date}*\n\n`;
-    if (acceptes.length > 0) {
-      chatMsg += `Suggestions acceptées (${acceptes.length}) :\n`;
-      acceptes.forEach((s) => {
-        chatMsg += `• ${s.titre}\n`;
-      });
-      chatMsg += "\n";
-    }
-    if (aDiscuter.length > 0) {
-      chatMsg += `À approfondir (${aDiscuter.length}) :\n`;
-      aDiscuter.forEach((s) => {
-        chatMsg += `• ${s.titre}\n`;
-      });
-      chatMsg += "\n";
-    }
-    if (refuses.length > 0) {
-      chatMsg += `Refusées (${refuses.length}) :\n`;
-      refuses.forEach((s) => {
-        chatMsg += `• ${s.titre}`;
-        if (s.justification) chatMsg += ` — ${s.justification}`;
-        chatMsg += "\n";
-      });
-    }
-    chatMsg += "\nLe rapport complet a été téléchargé.";
-
-    await db.query(
-      `INSERT INTO messages (sender_id, content, is_global)
-       VALUES ($1, $2, true)`,
-      [req.user.id, encrypt(chatMsg)],
+    const { rows: users } = await db.query(
+      "SELECT id, ref, nom, prenom, email FROM users WHERE id = $1",
+      [decrypt(rows[0].anonymous_author)],
     );
-
-    await db.query(
-      "UPDATE suggestions SET archived_at = NOW() WHERE id = ANY($1::uuid[])",
-      [suggestions.map((s) => s.id)],
-    );
-
-    res.json({
-      suggestions,
-      message: "Confirmé, message posté dans le chat global.",
-    });
+    if (!users.length) return res.status(404).json({ error: "Ce compte n'existe plus." });
+    res.json(openRow(users[0], USER_FIELDS));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+const SUMMARY_SECTIONS = [
+  ["accepte", "Suggestions acceptées"],
+  ["a_discuter", "À approfondir"],
+  ["refuse", "Refusées"],
+];
+
+const buildSummary = (suggestions) =>
+  SUMMARY_SECTIONS.map(([statut, label]) => {
+    const items = suggestions.filter((s) => s.statut === statut);
+    if (!items.length) return null;
+    const lines = items.map((s) => `• ${s.titre}${statut === "refuse" && s.justification ? ` — ${s.justification}` : ""}`);
+    return `${label} (${items.length}) :\n${lines.join("\n")}`;
+  })
+    .filter(Boolean)
+    .join("\n\n");
+
+router.post("/confirm", auth, requirePermission("suggestion:confirm", "suggestion"), async (req, res) => {
+  let client;
+  try {
+    client = await db.pool.connect();
+    await client.query("BEGIN");
+    // Locked, so two members confirming together cannot publish the summary twice.
+    const { rows } = await client.query(
+      `${SELECT_WITH_AUTHOR}
+       WHERE s.statut != 'recu' AND s.archived_at IS NULL
+       ORDER BY s.statut, s.created_at
+       FOR UPDATE OF s`,
+    );
+    const suggestions = rows.map(open);
+
+    if (suggestions.length === 0) {
+      await client.query("ROLLBACK");
+      return res
+        .status(400)
+        .json({ error: "Aucune suggestion traitée à confirmer." });
+    }
+
+    const title = `Retour du BDE — ${new Date().toLocaleDateString("fr-FR")}`;
+    const { rows: posts } = await client.query(
+      `INSERT INTO posts (type, title, content, as_bde)
+       VALUES ('announcement', $1, $2, TRUE) RETURNING id`,
+      [title, buildSummary(suggestions)],
+    );
+    await client.query(
+      "UPDATE suggestions SET archived_at = NOW() WHERE id = ANY($1::uuid[])",
+      [suggestions.map((s) => s.id)],
+    );
+    await client.query("COMMIT");
+
+    // The announcement is signed "BDE": the audit log keeps who published it.
+    await logAdminAction(req, "suggestion.confirm", posts[0].id, { count: suggestions.length });
+    sendPushToAll({
+      title: "HEI STDhub - Annonces",
+      body: `BDE: ${title}`,
+      tag: `global-${posts[0].id}`,
+      url: "/",
+      type: "announcement",
+    }).catch((err) => console.error("sendPushToAll error (suggestions):", err?.message));
+
+    res.json({
+      suggestions,
+      message: "Confirmé, annonce du BDE publiée.",
+    });
+  } catch (err) {
+    await client?.query("ROLLBACK").catch(() => {});
+    console.error(err);
+    res.status(500).json({ error: "Erreur serveur." });
+  } finally {
+    client?.release();
   }
 });
 
