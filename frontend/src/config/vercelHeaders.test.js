@@ -37,4 +37,8 @@ describe("Vercel security headers (#141)", () => {
     expect(matches("/")).to.equal(true);
     expect(matches("/api/auth/refresh")).to.equal(false);
   });
+
+  it("answers 404 for a missing asset instead of index.html", () => {
+    expect(new RegExp(`^${config.rewrites[0].source}$`).test("/assets/HomePage-old.js")).to.equal(false);
+  });
 });
