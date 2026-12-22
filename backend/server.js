@@ -15,6 +15,7 @@ const clientIp = require("./middleware/clientIp");
 
 const { startMessagePurgeJob } = require("./services/messagePurgeJob");
 const { startSessionCleanupJob } = require("./services/sessionCleanupJob");
+const { startNeonQuotaJob } = require("./services/neonQuotaJob");
 const { warnIfSeedAccountsPresent } = require("./services/securityChecks");
 
 // Refuse to boot in production while a credential exposed in git history is
@@ -352,6 +353,7 @@ const { isUuid } = require("./services/ids");
 
 startMessagePurgeJob(io);
 startSessionCleanupJob();
+startNeonQuotaJob();
 
 const PORT = process.env.PORT || 3001;
 if (require.main === module) {
