@@ -3,8 +3,15 @@ const fs = require("fs");
 const crypto = require("crypto");
 const multer = require("multer");
 const cloudinary = require("cloudinary").v2;
+const sharp = require("sharp");
+const { byUser, consumeBudget } = require("./rateLimit");
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MB = 1024 * 1024;
+const MAX_FILE_SIZE = 10 * MB;
+const AVATAR_MAX_SIZE = 5 * MB;
+const AVATAR_SIDE = 200;
+const DAILY_QUOTA = 100 * MB;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_FILES = 5;
 const UPLOAD_ROOT = path.join(__dirname, "..", "uploads");
 
@@ -58,40 +65,111 @@ if (useCloudinary) {
     fs.mkdirSync(UPLOAD_ROOT, { recursive: true });
     console.warn("[storage] provider: disque local (Cloudinary non configuré)");
     if (process.env.NODE_ENV === "production") {
-        console.error("[storage] ATTENTION : stockage local en production (fichiers éphémères)");
+        console.error("[storage] ATTENTION : Cloudinary non configuré, les envois de fichiers sont refusés");
     }
 }
 
-const upload = multer({
-    storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_FILE_SIZE, files: MAX_FILES },
-    fileFilter: (req, file, cb) => {
-        if (ALLOWED_TYPES[file.mimetype]) return cb(null, true);
-        cb(new Error("Type de fichier non autorisé."));
-    },
-});
+// Decoded images are far bigger than their file: cap the pixels (all frames included), and handle
+// one image at a time with one thread, to fit the 512 MB of the Render free plan.
+const MAX_PIXELS = 51_000_000; // 50 MP phone photos (8192x6144) still fit
+const MAX_SIDE = 4096;
+sharp.cache(false);
+sharp.concurrency(1);
+let imageQueue = Promise.resolve();
 
-function wrap(handler) {
+/** Re-encodes an image in its own format: applies the orientation, limits its size, drops EXIF/GPS and any trailing data. */
+function cleanImage(buffer, side) {
+    const job = imageQueue.then(() => {
+        const size = side
+            ? { width: side, height: side, fit: "cover" }
+            : { width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true };
+        return sharp(buffer, { animated: true, limitInputPixels: MAX_PIXELS })
+            .autoOrient()
+            .resize(size)
+            .keepIccProfile()
+            // optimizeCoding holds the whole image in memory: +450 MB on a 50 MP photo.
+            .jpeg({ optimizeCoding: false, force: false })
+            .gif({ effort: 1, force: false })
+            .timeout({ seconds: 10 }) // a crafted file must not hold the queue
+            .toBuffer();
+    });
+    imageQueue = job.catch(() => {});
+    return job;
+}
+
+const FILE_ERRORS = {
+    type: "Type de fichier non autorisé.",
+    size: "Fichier trop volumineux (10 Mo max).",
+    count: `Trop de fichiers (${MAX_FILES} max).`,
+};
+const AVATAR_ERRORS = {
+    type: "Format d'image non autorisé (JPG, PNG, WEBP ou GIF).",
+    size: "Image trop volumineuse (5 Mo max).",
+    count: "Une seule image est autorisée.",
+};
+
+const makeUpload = (accepts, maxSize, errors) =>
+    multer({
+        storage: multer.memoryStorage(),
+        limits: { fileSize: maxSize, files: MAX_FILES },
+        fileFilter: (req, file, cb) => (accepts(file.mimetype) ? cb(null, true) : cb(new Error(errors.type))),
+    });
+const isAllowed = (mime) => Boolean(ALLOWED_TYPES[mime]);
+const upload = makeUpload(isAllowed, MAX_FILE_SIZE, FILE_ERRORS);
+const avatarUpload = makeUpload((mime) => isAllowed(mime) && mime.startsWith("image/"), AVATAR_MAX_SIZE, AVATAR_ERRORS);
+
+/** Checks the uploaded files, then replaces images with their cleaned version. Must run after `auth`. */
+async function processFiles(req, res, side) {
+    const files = req.files || (req.file ? [req.file] : []);
+    if (!files.length) return true;
+    const refuse = (status, error) => {
+        res.status(status).json({ error });
+        return false;
+    };
+
+    // Render's disk is wiped on every restart: refuse rather than lose the file.
+    if (!useCloudinary && process.env.NODE_ENV === "production")
+        return refuse(503, "L'envoi de fichiers est indisponible pour le moment.");
+    if (!files.every(contentMatchesType))
+        return refuse(400, "Le contenu du fichier ne correspond pas à son type.");
+
+    const bytes = files.reduce((total, f) => total + f.size, 0);
+    if (!(await consumeBudget(`upload-bytes:${byUser(req)}`, bytes, DAILY_QUOTA, DAY_MS)))
+        return refuse(429, "Limite de 100 Mo par jour atteinte, réessayez plus tard.");
+
+    for (const file of files) {
+        if (!file.mimetype.startsWith("image/")) continue;
+        try {
+            file.buffer = await cleanImage(file.buffer, side);
+            file.size = file.buffer.length;
+        } catch (e) {
+            console.warn("[storage] image refusée:", e.message);
+            return refuse(400, "Image illisible ou trop grande.");
+        }
+    }
+    return true;
+}
+
+function wrap(handler, { errors = FILE_ERRORS, side } = {}) {
     return (req, res, next) => {
         handler(req, res, (err) => {
-        if (!err) {
-            const files = req.files || (req.file ? [req.file] : []);
-            if (files.every(contentMatchesType)) return next();
-            return res.status(400).json({ error: "Le contenu du fichier ne correspond pas à son type." });
-        }
-        const message =
-            err.code === "LIMIT_FILE_SIZE"
-            ? "Fichier trop volumineux (10 Mo max)."
-            : err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE"
-                ? `Trop de fichiers (${MAX_FILES} max).`
-                : err.message;
-        res.status(400).json({ error: message });
+            if (err) {
+                const message =
+                    err.code === "LIMIT_FILE_SIZE"
+                        ? errors.size
+                        : err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE"
+                            ? errors.count
+                            : err.message;
+                return res.status(400).json({ error: message });
+            }
+            processFiles(req, res, side).then((ok) => ok && next(), next);
         });
     };
 }
 
 const single = (field = "file") => wrap(upload.single(field));
 const many = (field = "files", max = MAX_FILES) => wrap(upload.array(field, max));
+const avatar = () => wrap(avatarUpload.single("avatar"), { errors: AVATAR_ERRORS, side: AVATAR_SIDE });
 
 async function saveFile(file, folder) {
     const isImage = file.mimetype.startsWith("image/");
@@ -147,4 +225,4 @@ async function removeFile(key, resourceType = "image") {
     }
 }
 
-module.exports = { single, many, saveFile, removeFile, contentMatchesType };
+module.exports = { single, many, avatar, saveFile, removeFile, contentMatchesType };
