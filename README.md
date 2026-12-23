@@ -6,7 +6,7 @@ Full-stack web platform for HEI students, teachers, and admin. Access course mat
 
 **Frontend:** React 19, Vite, Tailwind CSS, React Router 7, Socket.IO Client, Font Awesome, Lucide React, jsPDF, DOMPurify, emoji-picker-react  
 **Backend:** Express 5, Socket.IO 4, PostgreSQL, JWT (jsonwebtoken + bcryptjs), Cloudinary (file uploads), Multer, express-rate-limit, web-push  
-**Testing:** Mocha + Chai (backend), Mocha + Chai (frontend chat utils)  
+**Testing:** Mocha + Chai (backend), Mocha + Chai (frontend), Playwright (E2E)  
 **Documentation:** `docs/` — FOR_DEV (overview), FOR_BACK_DEV (backend), FOR_FRONT_DEV (frontend), FOR_QA (testing), FOR_OPS (ops), DOC_SESSIONS_GUIDE (auth sessions), FOR_CONTRIBUTING (contribute), ALL_ABOUT_API (API reference), EMAIL_SETUP (email config)<br>
 **Deployment:** Vercel (frontend) + Render (backend via start.sh)
 
@@ -21,12 +21,13 @@ Full-stack web platform for HEI students, teachers, and admin. Access course mat
 - **Pings** — Send pings to other users; accept or refuse; real-time notifications via Socket.IO
 - **Announcements** — Admin creates announcements with optional images; all users can react (like/haha/dont_like/sad)
 - **Admin** — User management (search, role/email change, delete), invitation management (single + bulk up to 1000), stats dashboard with live polling, next-pseudo generator, new student registration, real-time user updates via Socket.IO
-- **Profile** — Avatar upload (Cloudinary/local fallback), unique pseudo update, password change with current password verification
+- **Signal to dev** — One unified reporting flow for users (settings card, global "…" menu, shake-to-report) with categories, up to 3 private screenshots, sanitized technical context, "Mes signalements" timeline/thread, and a developer-only console for filtering, assignment, priority, internal notes, replies, duplicate merge, GitHub issue links and abuse closure; notifications both ways, per-user rate limits, migrated legacy tickets/bug reports
+- **Profile** — Avatar upload (Cloudinary/local fallback), unique pseudo update, password change with current password verification, shake-to-report preference
 - **User profiles** — View any user's public profile from chat; send pings from profile page
 - **UI/UX** — Glassmorphism design, smooth micro-animations, responsive mobile layout, onboarding modal with 5-step wizard + floating particles, image lightbox in chat, file upload preview, scroll-to-bottom button, infinite scroll pagination
 - **PWA** — Service worker for push notifications; works even when browser is closed (mobile); Web Push API with VAPID keys loaded from the host environment in production (auto-generated in development only); login/register triggers push subscription
 - **Scalability (500+ users)** — Pagination on all list endpoints (limit/offset/before cursors), database indexes (GIN on users.ues, composite on messages), batch push notifications with concurrency control (10 parallel), batch bulk invitation INSERT (100/batch), DB pool config (max: 25)
-- **Rate Limiting** — Login/register: 3 req/15min, general API: 50 req/15min, write operations: 15 req/15min, forgot-password: 2 req/15min, verify-code: 2 req/15min
+- **Rate Limiting** — Login/register: 3 req/15min, general API: 50 req/15min, write operations: 15 req/15min, forgot-password: 2 req/15min, verify-code: 2 req/15min, reports: 5/hour, screenshots: 20/hour, report replies: 30/hour
 - **Security** — Short-lived access tokens (15 min, in memory), rotating `HttpOnly` refresh cookies, revocable server-side sessions with reuse detection, CSRF protection, database-loaded roles (never trusted from the token), parameterized SQL queries (no injection), bcrypt password hashing (salt: 10), profanity filter on messages/suggestions, DOMPurify XSS sanitization, CORS restricted origin, SHA-256 password reset tokens (1-hour expiry, single-use)
 - **Error Handling** — Every route wrapped in try/catch, consistent error response format `{ error: "Message en français." }`, request timeout (30s), malformed JSON detection, Multer error handling
 

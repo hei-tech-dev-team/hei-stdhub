@@ -14,12 +14,17 @@ frontend/src/
 ├── socket.js                   # Socket.IO client singleton (lazy connect, JWT auth, reconnect)
 ├── push.js                     # Push subscription helpers (VAPID, subscribe, unsubscribe)
 ├── utils/
-│   └── roleFilter.js           # expandRoleFilter, determineRegisterRole, validateRegisterEmail
+│   ├── roleFilter.js           # expandRoleFilter, determineRegisterRole, validateRegisterEmail
+│   ├── lastError.js            # Stores the X-Request-Id of the last failed API call
+│   ├── reportContext.js        # Sanitized route + whitelisted report context
+│   ├── reportUi.js             # Category/status/priority labels and date formatting
+│   └── shake.js                # Shake-to-report storage, iOS permission, motion detector
 ├── assets/
 │   └── logos.js                # HEI_WHITE_LOGO, HEI_BLUE_LOGO
-├── pages/                      # 14 page components
+├── pages/                      # Page components (including reports)
 └── components/
     ├── layout/                 # Sidebar, Navbar
+    ├── reports/                # ReportEntryPoints, ReportSettingsCard, AuthedImage
     ├── dashboard/              # StudentHome, TeacherHome, AdminHome
     ├── chat/                   # ChatLayout, ContactList, MessagePanel, useLongPress, chat-utils
     ├── archives/               # ArchiveGrid, ArchiveCard
@@ -44,6 +49,11 @@ frontend/src/
 | `/admin` | AdminPage | AdminRoute (admin only) |
 | `/profile` | ProfilePage | ProtectedRoute |
 | `/profile/:ref` | UserProfilePage | ProtectedRoute |
+| `/reports` | ReportsPage | ProtectedRoute |
+| `/reports/new` | NewReportPage | ProtectedRoute |
+| `/reports/:id` | ReportDetailPage | ProtectedRoute |
+| `/dev/reports` | DevReportsPage | DevReportRoute (`report:manage`) |
+| `/dev/reports/:id` | DevReportsPage | DevReportRoute (`report:manage`) |
 | `/ping-box` | PingBoxPage | ProtectedRoute |
 | `/std-news` | STDnewsPage | ProtectedRoute |
 
@@ -60,8 +70,9 @@ frontend/src/
 - `ProtectedRoute`: loading→spinner, no user→redirect `/login`, else→children
 - `AdminRoute`: loading→null, not admin→redirect `/`, else→children
 - `BDERoute`: loading→null, not bde→redirect `/`, else→children
+- `DevReportRoute`: developer-only (`report:manage`), otherwise redirects to `/` or `/profile?2fa=required`
 - If `user.firstLogin`, renders `OnboardingModal` overlay
-- 16 routes with guards
+- Mounts `ReportEntryPoints` for authenticated users on every screen (global "…" menu + shake prompt)
 
 ### `api/tokenStore.js` — Session Secrets
 - Access token kept **in memory only** (`accessToken`, `expiresAt`)
@@ -84,6 +95,7 @@ frontend/src/
 - Base URL: `VITE_API_URL || "http://localhost:3001"` + `/api`
 - Request interceptor: injects `Bearer <token>` from `tokenStore`
 - Response interceptor: on 401 (non-auth routes), attempts one refresh and replays the request; on refresh failure, clears the session and redirects to `/login`
+- Records `X-Request-Id` of failed responses via `utils/lastError.js`; cleared on logout (`session.js`) so report context can attach `last_error_id`
 
 ### `context/AuthContext.jsx` — Auth State
 - On mount: reads `hei_csrf`, refreshes the session, loads the user; no token is read from `localStorage`
@@ -103,7 +115,7 @@ frontend/src/
 - On `auth:expired`: refreshes the access token and reconnects
 - On `session:revoked`: clears the session, disconnects and redirects to `/login`
 - `disconnectSocket()`, `refreshSocket()`, `onConnectionChange(listener)`
-- Exports events: user:join, message:global/private, user:online/offline, message:seen, message:deleted, unread:update, typing:started/stopped, user:registered, bde:drag-*, bde:update
+- Exports events: user:join, message:global/private, user:online/offline, message:seen, message:deleted, unread:update, typing:started/stopped, user:registered, report:updated, bde:drag-*, bde:update
 
 ### `push.js` — Push Notifications
 - `subscribeToPush()`: checks support, gets VAPID key from `GET /push/vapid-key`, subscribes via PushManager, `POST /push/subscribe`
@@ -176,7 +188,21 @@ gold accents, single Quicksand font).
 
 ### `ProfilePage.jsx`
 - Avatar upload (PATCH /auth/avatar), pseudo edit (PATCH /auth/profile), password change (PATCH /auth/password)
+- Includes `ReportSettingsCard`: "Signaler un problème" link, shake-to-report toggle, and iOS motion permission request on explicit user gesture
 - Glassmorphism redesign, staggered entrance animation, rotating border avatar, toast feedback
+
+### Reports pages & components (#186)
+- `NewReportPage.jsx`: category select, description counter, up to 3 screenshots uploaded to `/reports/attachments` and previewed via `AuthedImage`, collapsible context preview (`route`, app version, browser/OS, date, last error id), submit to `POST /reports`. Uses `location.state.from` captured by `ReportEntryPoints` so the reported route is the page the user came from.
+- `ReportsPage.jsx`: "Mes signalements" list with category, status badge, excerpt, and date; links to detail/new report.
+- `ReportDetailPage.jsx`: status timeline, description, private screenshots via authenticated blob, attached context, thread with dev team, reply form disabled when closed; listens to `report:updated` to refetch.
+- `DevReportsPage.jsx`: developer inbox (status/category/priority/assignee filters) and detail panel with report info, screenshots, status/priority/assignee controls, GitHub issue link, close-for-abuse, public thread/reply with duplicate propagation option, internal notes, duplicate merge. Listens to `report:updated` and restricts merge candidates to same security class.
+- `components/reports/ReportEntryPoints.jsx`: global fixed "…" button, dialog with "Signaler un problème", "Mes signalements", and "Console signalements" for developers; DeviceMotion shake detection with cooldown, ignores editable targets/hidden tabs/report form, opens confirmation sheet; Escape closes dialogs; ARIA dialog labels.
+- `components/reports/ReportSettingsCard.jsx`: Profile entry point; manages local shake preference and iOS `DeviceMotionEvent.requestPermission()` on toggle.
+- `components/reports/AuthedImage.jsx`: fetches `/reports/attachments/:id` as a blob with auth headers and exposes an object URL; avoids public `/uploads` URLs.
+- `utils/reportContext.js`: `buildReportContext` whitelist, `sanitizeRoute` strips query/hash and masks UUID/ref/token segments, `describeClient` detects browser/OS, injects `__APP_VERSION__`.
+- `utils/shake.js`: DeviceMotion permission helpers, persisted `hei_shake_report` preference (default enabled), `hei_shake_permission`, change events, threshold/window/cooldown detector.
+- `utils/reportUi.js`: `CATEGORIES`, `STATUS_STEPS`, label/badge maps, `formatReportDate`.
+- `utils/lastError.js`: stores the last failed request id header in memory/session storage as appropriate, cleared by `clearLastErrorId`.
 
 ### `UserProfilePage.jsx`
 - View any user's public profile from `/profile/:ref`

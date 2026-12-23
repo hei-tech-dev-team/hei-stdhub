@@ -14,13 +14,16 @@ backend/
 │   └── auth.js               # Token TTLs, cookie options, issuer/audience, session limits
 ├── middleware/
 │   ├── auth.js               # Access token + session verification
-│   └── clientIp.js           # Trusts X-Forwarded-For only through the auth proxy
+│   ├── clientIp.js           # Trusts X-Forwarded-For only through the auth proxy
+│   └── requestId.js          # Adds X-Request-Id to every response for error correlation
 ├── routes/
 │   ├── auth.js               # 18 endpoints — register, login, refresh, logout, logout-all, sessions, forgot-password, verify-code, reset-password, me, profile, password, avatar, verify-invite, user/:ref
 │   ├── admin.js              # 12 endpoints — stats, next-pseudo, users (list, role, email, delete, role-upgrade, ues), invitations (CRUD + bulk)
 │   ├── supports.js           # 3 endpoints — list by UE, create, delete (teacher/admin)
 │   ├── messages.js           # 14 endpoints — search, contacts, global, private, send, seen, upload, unread, global/read, delete, favorites (list/add/remove)
 │   ├── suggestions.js        # 6 endpoints — submit, list (BDE), patch status, reveal author (dev), confirm (announcement), report (PDF)
+│   ├── reports.js            # 7 endpoints — reporter submissions, private screenshots, timeline, replies
+│   ├── devReports.js         # 7 endpoints — developer inbox, triage, replies, internal notes, duplicate merge
 │   ├── push.js               # 5 endpoints — subscribe, unsubscribe, list notifications, mark read, unread count
 │   └── pings.js              # 4 endpoints — send, list, accept, refuse
 ├── services/
@@ -28,9 +31,11 @@ backend/
 │   ├── sessionService.js     # Refresh rotation, revocation, cache, purge, socket disconnects
 │   ├── sessionCleanupJob.js  # Daily purge of expired or old revoked sessions
 │   ├── notificationService.js # Web Push sender (batched concurrency, cleanup invalid subs)
+│   ├── reportService.js      # Report decryption/DTOs, status rules, developer/reporter notifications
 │   └── suggestionPdf.js      # PDF report (jsPDF, navy/gold branding, summary cards)
 ├── test/                     # Backend test files
-└── uploads/                  # Local file storage (avatars, chat)
+├── uploads/                  # Local public file storage (avatars, chat)
+└── private-uploads/          # Local private report screenshots (gitignored)
 ```
 
 ---
@@ -70,6 +75,9 @@ backend/
 
 ### Schema Migrations (auto-run on startup)
 Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscriptions`, `push_notifications`, `global_chat_read`, `pings`, `chat_favorites`.
+
+### Request correlation (#186)
+`middleware/requestId.js` runs before `clientIp` and sets `X-Request-Id` on every response (also exposed through CORS). The frontend stores the header of the last failed API call (`utils/lastError.js`) and attaches it to report context as `last_error_id`; unhandled errors log the same id.
 
 ---
 
@@ -165,6 +173,94 @@ Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscrip
 
 ### Course units
 No year or level is stored (#177): WEB1, PROG1, SYS1, DONNEES1, THEORIE1-P1, THEORIE1-P2, WEB2, PROG2-POO, PROG2-API, SYS2, MGT1, DONNEES2, IA1, WEB3, PROG3, MGT2, PROG4, SYS3, MOB1, PROG5, SECU1, SECU2, plus the ones in `custom_ues`.
+
+---
+
+## Reports / Signalements (#186) — `routes/reports.js` & `routes/devReports.js`
+
+Replaces the old `support_tickets` and `bug_reports` APIs. All report text
+(`description`, public messages, internal notes) is encrypted at rest; titles
+are encrypted too when a legacy migration supplies one.
+
+### Permissions and privacy
+- `report:create` / `report:read`: any authenticated user; handlers restrict
+  reads and replies to `reporter_id = req.user.id`.
+- `report:manage`: `developer` only. Admins have no report console access,
+  including for non-security categories.
+- Security reports (`category = 'security'`) are forced to `high` priority
+  (or `urgent`) by API and database constraint, and every developer view writes
+  `report.security.view` to `admin_audit_log`.
+- Internal actions (triage, replies, notes, merges, security views) write to
+  `admin_audit_log`. `report_events` holds only the reporter-visible timeline.
+- Duplicate reports share a canonical root for developers, but each reporter
+  only sees their own report/messages. Staff replies and status changes are
+  copied/propagated to linked reporters; internal notes and other reporters'
+  identities/messages are never returned. The dev group thread filters
+  `copied_from_id IS NOT NULL` so copied staff replies are not shown twice.
+
+### Reporter API (`/api/reports`)
+| Method | Path | Input | Description |
+|--------|------|-------|-------------|
+| POST | `/attachments` | `FormData{ files[] }` (1–3 images) | Validate/clean through the #138 pipeline, store privately in `private-uploads/reports/`, create 24h draft rows |
+| GET | `/attachments/:id` | — | Authenticated download; owner or developer only; `private, no-store` |
+| DELETE | `/attachments/:id` | — | Delete own unlinked draft attachment |
+| POST | `/` | `{ category, description, context?, attachment_ids? }` | Create report, attach drafts, record `created` event, notify developers |
+| GET | `/` | `?status=&category=&limit=&offset=` | Paginated own reports with decrypted excerpts |
+| GET | `/:id` | — | Own report detail: description, context, own messages, timeline events, attachments |
+| POST | `/:id/messages` | `{ body }` | Reporter reply (blocked when closed); notifies developers |
+
+- Categories: `bug`, `account_login`, `security`, `content_not_loading`, `other`.
+- Context is rebuilt from a strict whitelist (`route`, `app_version`,
+  `browser`, `os`, `time`, `last_error_id`); unknown fields are dropped,
+  query/hash removed, UUIDs and `/user/:ref`, `/reset-password/:token` masked,
+  and the server adds `received_at`.
+- Rate limits per user: report creation 5/hour, attachment upload 20/hour,
+  reporter messages 30/hour. Field lengths live in `shared/limits.js`.
+- Upload validation and image re-encoding are shared with chat/avatars
+  (`storage.reportImages()`, `savePrivateFile()`), but report files use
+  `PRIVATE_UPLOAD_ROOT` (`backend/private-uploads/`) and are never served by
+  `/uploads`. Cloudinary uses private assets + short-lived signed URLs.
+  `messagePurgeJob` deletes expired unlinked drafts and their files.
+
+### Developer API (`/api/dev/reports`)
+`GET /` returns the canonical inbox (`duplicate_of_id IS NULL`) with status,
+category, priority and assignee filters (`me`, `unassigned`, or a developer
+UUID), ordered by priority then recent activity.
+
+| Method | Path | Input | Description |
+|--------|------|-------|-------------|
+| GET | `/assignees` | — | Developer accounts available for assignment |
+| GET | `/` | `?status=&category=&priority=&assignee=&limit=&offset=` | Filtered inbox with reporter and duplicate counts |
+| GET | `/:id` | — | Report detail with duplicate-group messages, notes, events, attachments and duplicates (plus `canonical_id`); decrypts text |
+| PATCH | `/:id` | `{ status?, priority?, assignee_id?, github_issue_url?, closed_reason? }` | Triage on canonical report; status propagates to duplicates; validates transitions and security priority |
+| POST | `/:id/messages` | `{ body, include_linked? }` | Staff reply; optionally copies reply to all linked duplicates and notifies each reporter |
+| POST | `/:id/notes` | `{ body }` | Internal note, never exposed to reporters |
+| POST | `/:id/merge` | `{ canonical_id }` | Mark duplicate, copy public staff history/status, keep separate reporter threads, notify moved reporter |
+
+- Statuses: `received → in_progress → resolved / closed` (also `resolved →
+  in_progress`, `closed → in_progress`). `received → closed` is allowed for
+  abuse handling with `closed_reason: 'abuse'`. Invalid transitions return 400.
+- Priorities: `low`, `normal`, `high`, `urgent`; duplicates can only merge
+  within the same security/non-security class.
+- `github_issue_url` is validated as a `https://github.com/<owner>/<repo>/issues/<n>`
+  URL and stored only (no GitHub sync in v1).
+- Notifications: push + `report:updated` socket event on each user's own
+  `user:<id>` room, carrying only `{ reportId, kind }` — no report content.
+  Report events are not emitted to the shared `developers` room; the frontend
+  refetches the authenticated REST API. Developers are notified of new reports
+  and reporter replies; reporters are notified of staff replies and status/merge
+  updates.
+
+### Legacy migration (two phases)
+1. `backend/db/migrations/186-signal-to-dev.sql` is additive: creates the new
+   tables, copies `bug_reports`, `support_tickets` and
+   `support_ticket_responses` with status/priority mapping and timeline events,
+   and leaves old tables in place for rollback.
+2. `backend/db/migrations/186-drop-legacy-reports.sql` drops legacy tables
+   after verification: run
+   `psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/migrations/186-drop-legacy-reports.sql`.
+
+`backend/test/reports-migration.test.js` covers the copy + drop sequence.
 
 ---
 
@@ -277,12 +373,18 @@ No year or level is stored (#177): WEB1, PROG1, SYS1, DONNEES1, THEORIE1-P1, THE
 - `pings` — id, sender_id (FK), receiver_id (FK), status (pending/accepted/refused), created_at, responded_at, UNIQUE(sender_id, receiver_id)
 - `announcement_reactions` — id, announcement_id (FK), user_id (FK), reaction_type, UNIQUE(announcement_id, user_id)
 - `chat_favorites` — user_id, contact_id, PRIMARY KEY(user_id, contact_id)
+- `reports` — id, reporter_id (FK), category, title, description (encrypted), context (JSONB), status (received/in_progress/resolved/closed), priority (low/normal/high/urgent), assignee_id (FK, developer), github_issue_url, duplicate_of_id (FK self), merged_at, closed_reason, created_at, updated_at, resolved_at, closed_at, origin; CHECK security priority and no self-duplicate
+- `report_messages` — id, report_id (FK cascade), author_id (FK), author_side (reporter/staff), author_role, body (encrypted), copied_from_id (FK self), created_at
+- `report_internal_notes` — id, report_id (FK cascade), author_id (FK), body (encrypted), created_at
+- `report_events` — id, report_id (FK cascade), type (created/status_changed/merged), actor_id, from_status, to_status, created_at (reporter-visible timeline)
+- `report_attachments` — id, report_id (FK cascade, NULL for drafts), uploader_id (FK), storage_key, resource_type, mime_type, size_bytes, created_at, expires_at (24h for unlinked drafts)
 
 ### Indexes
 - GIN on `users.ues`
 - Composite on `messages(is_global, created_at ASC)`, `messages(sender_id, receiver_id)`, `messages(receiver_id, sender_id)`
 - Indexes on `invitations(expires_at, use_count)`, `push_subscriptions(endpoint_lookup)`
 - Indexes on `suggestions(statut, student_id)`, `global_chat_read(user_id)`
+- Report indexes: `reports(reporter_id, updated_at DESC)`, `reports(duplicate_of_id, status, priority, updated_at DESC)`, partial `reports(assignee_id)`, `report_messages(report_id, created_at ASC)`, `report_internal_notes(report_id, created_at ASC)`, `report_events(report_id, created_at ASC)`, `report_attachments(report_id)`, partial draft index on `expires_at`
 
 ### Seed Data (local/CI only)
 `node backend/db/seed.dev.js` creates the test accounts used by the backend test suite
@@ -294,8 +396,9 @@ server logs a `CRITICAL` warning at startup if any account still uses the seed p
 - Every id is `UUID DEFAULT uuidv7()` (time-ordered, so `id < cursor` pagination still works).
   Route params are checked by `services/ids.js` (`uuidParams`): a malformed id is a 400.
 - `services/crypto.js` (key: `DATA_KEY`): AES-256-GCM for data that must be read back
-  (names, emails, messages, suggestions, tickets, bug reports, push subscriptions and
-  notifications, session IP/user agent, audit details), keyed HMAC for values only compared
-  (`email_lookup`, `endpoint_lookup`, invitation codes, reset tokens, rate-limit keys).
+  (names, emails, messages, suggestions, report descriptions/messages/internal notes, push
+  subscriptions and notifications, session IP/user agent, audit details), keyed HMAC for
+  values only compared (`email_lookup`, `endpoint_lookup`, invitation codes, reset tokens,
+  rate-limit keys).
   Refresh and CSRF tokens stay SHA-256 (32 random bytes). Passwords stay bcrypt.
 - Encrypted columns cannot be searched in SQL: the admin user search matches emails exactly.

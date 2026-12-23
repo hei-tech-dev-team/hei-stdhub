@@ -37,6 +37,7 @@ Full-stack web platform for **HEI Madagascar** (school). Students browse course 
 ### Testing
 - Backend: Mocha + Chai + Supertest
 - Frontend: Mocha + Chai
+- E2E: Playwright (Chromium)
 
 ### Deployment
 - Frontend: Vercel (SPA rewrites and security headers in frontend/vercel.json)
@@ -62,6 +63,10 @@ hei-stdhub-v2/
 │   ├── FOR_CONTRIBUTING.md              # Contribution guidelines
 │   ├── SECRET_ROTATION.md               # Incident runbook for leaked credentials
 │   └── EMAIL_SETUP.md                   # Email configuration
+├── e2e/                                 # Playwright end-to-end suite (CI activates when config exists)
+│   ├── playwright.config.js
+│   ├── global-setup.js
+│   └── tests/reports.spec.js
 ├── backend/
 │   ├── package.json
 │   ├── server.js                        # Entry point: Express, Socket.IO, rate limiting, VAPID, schema migrations
@@ -70,12 +75,16 @@ hei-stdhub-v2/
 │   ├── db/
 │   │   ├── index.js                     # PostgreSQL pool
 │   │   ├── schema.sql                   # The whole schema, PostgreSQL 18 (drops everything first)
+│   │   ├── migrations/
+│   │   │   ├── 186-signal-to-dev.sql    # Additive report migration + legacy data copy
+│   │   │   └── 186-drop-legacy-reports.sql
 │   │   └── seed.dev.js                  # Local/CI test accounts — never production
 │   ├── config/
 │   │   └── auth.js                      # Token TTLs, cookie options, issuer/audience, session limits
 │   ├── middleware/
 │   │   ├── auth.js                      # Access token + session verification
 │   │   ├── clientIp.js                  # Trusted proxy client IP
+│   │   ├── requestId.js                 # X-Request-Id response correlation id
 │   │   └── profanity.js                 # Profanity filter (EN/FR/MG/leetspeak)
 │   ├── routes/
 │   │   ├── auth.js                      # 18 endpoints — register, login, refresh, sessions, password reset, profile, avatar
@@ -83,6 +92,8 @@ hei-stdhub-v2/
 │   │   ├── supports.js                  # 3 endpoints — external links CRUD
 │   │   ├── messages.js                  # 14 endpoints — chat, search, upload, favorites, seen, unread
 │   │   ├── suggestions.js               # 5 endpoints — submit, list, patch, confirm, report
+│   │   ├── reports.js                   # 7 endpoints — reporter reports, private screenshots, replies
+│   │   ├── devReports.js                # 7 endpoints — developer inbox and triage
 │   │   ├── push.js                      # 5 endpoints — subscribe, unsubscribe, notifications
 │   │   └── pings.js                     # 4 endpoints — send, list, accept, refuse
 │   ├── services/
@@ -90,9 +101,11 @@ hei-stdhub-v2/
 │   │   ├── sessionService.js            # Refresh rotation, revocation, cache, purge
 │   │   ├── sessionCleanupJob.js         # Daily purge of expired or old revoked sessions
 │   │   ├── notificationService.js       # Web Push notification sender (batched, concurrency 10)
+│   │   ├── reportService.js             # Report DTOs, transitions, notifications
 │   │   └── suggestionPdf.js            # PDF report generator (jsPDF, navy/gold)
 │   ├── test/                            # Backend test files
-│   └── uploads/                         # Local file storage fallback
+│   ├── uploads/                         # Local public file storage fallback (avatars, chat)
+│   └── private-uploads/                 # Local private report screenshots (gitignored)
 ├── frontend/
 │   ├── package.json
 │   ├── vite.config.js
@@ -122,12 +135,17 @@ hei-stdhub-v2/
 │       ├── socket.js                    # Socket.IO client singleton
 │       ├── push.js                      # Push subscription helpers
 │       ├── utils/
-│       │   └── roleFilter.js            # Role expansion, registration helpers
+│       │   ├── roleFilter.js            # Role expansion, registration helpers
+│       │   ├── lastError.js             # Remembers X-Request-Id of the last failed request
+│       │   ├── reportContext.js         # Whitelisted/sanitized report context builder
+│       │   ├── reportUi.js              # Report labels, status steps, date formatting
+│       │   └── shake.js                 # Shake-to-report preference, permission and detector
 │       ├── assets/
 │       │   └── logos.js                 # Logo URLs
-│       ├── pages/                       # 14 page components
+│       ├── pages/                       # Page components (including reports and dev console)
 │       └── components/                  # Reusable components
 │           ├── layout/                  # Sidebar, Navbar
+│           ├── reports/                 # ReportEntryPoints, ReportSettingsCard, AuthedImage
 │           ├── chat/                    # ChatLayout, ContactList, MessagePanel, useLongPress
 │           ├── archives/                # ArchiveGrid, ArchiveCard
 │           ├── td/                      # StudentUpload, TeacherInbox
@@ -152,6 +170,11 @@ hei-stdhub-v2/
 | `/admin` | AdminPage | Admin only | Users, invitations, stats, seasonal forms |
 | `/profile` | ProfilePage | Protected | Avatar, pseudo, password |
 | `/profile/:ref` | UserProfilePage | Protected | View any user's public profile |
+| `/reports` | ReportsPage | Protected | "Mes signalements" list with status |
+| `/reports/new` | NewReportPage | Protected | File a problem: category, description, up to 3 screenshots, context preview |
+| `/reports/:id` | ReportDetailPage | Protected | Reporter timeline and thread with the dev team |
+| `/dev/reports` | DevReportsPage | DevReportRoute (`report:manage`) | Developer inbox with filters |
+| `/dev/reports/:id` | DevReportsPage | DevReportRoute (`report:manage`) | Developer report detail and triage |
 | `/ping-box` | PingBoxPage | Protected | Manage incoming/outgoing pings |
 | `/std-news` | STDnewsPage | Protected | Announcements feed with reactions |
 
@@ -197,6 +220,7 @@ WEB1, WEB2, WEB3, PROG1, PROG2-POO, PROG2-API, PROG3, PROG4, PROG5, SYS1, SYS2, 
 - **Unread Counts**: `unread:update` event sent to sender after private message.
 - **Typing Indicators**: `typing:started`/`typing:stopped` — global chat uses `socket.to("global-chat")`, private uses `io.to(user:{contactId})`.
 - **Pings**: `ping:new`, `ping:accepted`, `ping:refused` events sent to affected user rooms.
+- **Reports**: `report:updated` is emitted to each recipient's `user:<id>` room with only `{ reportId, kind }`; clients refetch over authenticated REST. No report content is sent through sockets or push payloads, and report events do not use the shared `developers` room.
 - **BDE Sync**: BDE members join `bde` room. Drag-and-drop events scoped via `socket.to("bde")`.
 - **Push Notifications**: Sent via `sendPushToUser` (private messages) or `sendPushToAll` (announcements) with concurrency control (10 parallel). Invalid subscriptions cleaned up on 410/404.
 - **Connection Auth**: JWT verified via `socket.handshake.auth.token` on connection.
@@ -205,11 +229,53 @@ WEB1, WEB2, WEB3, PROG1, PROG2-POO, PROG2-API, PROG3, PROG4, PROG5, SYS1, SYS2, 
 
 ---
 
+## Signal to dev (#186)
+
+Unified user-to-developer reporting, replacing the legacy `support_tickets` and
+`bug_reports` tables/routes.
+
+- **Entry points**: Profile settings card ("Signaler un problème"), a global
+  "…" menu available on every authenticated screen (`ReportEntryPoints`), and
+  mobile shake-to-report. Shake uses DeviceMotion with threshold/cooldown,
+  ignores editable targets, hidden tabs, and the report form itself, and opens
+  a confirmation sheet.
+  It is enabled by default where permission allows; preference is local per
+  device (`localStorage`) and can be disabled from the Profile card. iOS motion
+  permission is requested from an explicit user gesture.
+- **Form**: categories `bug`, `account_login`, `security`, `content_not_loading`,
+  `other`; description up to `LIMITS.description`; up to 3 screenshots uploaded
+  through the secure #138 pipeline (private storage, authenticated blob display).
+- **Context preview**: before sending, the form shows current route, app
+  version (`__APP_VERSION__` from `frontend/package.json`), browser/OS, date,
+  and last error id (`X-Request-Id` captured by the axios interceptor). Only
+  these whitelisted fields are sent; query/hash, tokens, passwords and message
+  content are never included.
+- **Reporter pages**: `/reports` lists own reports; `/reports/:id` shows the
+  timeline (`received → in_progress → resolved/closed`), description,
+  screenshots, context, and a thread with the dev team. Closed reports cannot
+  receive new replies.
+- **Dev console**: `/api/dev/reports` and `/dev/reports` are developer-only
+  (`report:manage`), including non-security reports. Admins have no access.
+  Features: filters (status/category/priority/assignee), assign user, priority,
+  internal notes, public reply (optional propagation to duplicates), duplicate
+  merge, GitHub issue URL (validated/stored only, no sync), close for abuse.
+- **Security reports**: automatically priority `high` (or `urgent`), visible
+  only to developers, and security views are audited.
+- **Notifications**: new reports/reporter replies notify developers; staff
+  replies and status/merge changes notify each affected reporter. Both use push
+  plus minimal socket events, then authenticated refetch.
+- **Limits**: 5 reports/hour/user, 20 screenshot uploads/hour, 30 reporter
+  messages/hour, field lengths from `shared/limits.js`. Legacy data is migrated
+  by the two-phase SQL files in `backend/db/migrations/`.
+
+---
+
 ## File Storage
 
 - **Avatars**: Cloudinary `hei-stdhub/avatars` folder, 200x200 crop (local fallback: `backend/uploads/avatars/`). Images only, max 5MB.
 - **Chat files**: Cloudinary `hei-stdhub/chat` folder (local fallback: `backend/uploads/chat/`). Max 10MB. Supports docs, images, code files.
-- **All uploads** go through `services/storage.js`: content checked against its magic bytes, images re-encoded with `sharp` (EXIF/GPS removed), 100MB per user per 24h. In production without Cloudinary, uploads answer 503.
+- **Report screenshots**: private Cloudinary assets (`hei-stdhub-private/reports/`) or `backend/private-uploads/reports/` locally, max 3 images x 10MB. Served only through `GET /api/reports/attachments/:id` (owner or developer), never via public `/uploads`. Unlinked drafts expire after 24h and are purged by `messagePurgeJob`.
+- **All uploads** go through `services/storage.js`: content checked against its magic bytes, images re-encoded with `sharp` (EXIF/GPS removed), 100MB per user per 24h. In production without Cloudinary, public uploads answer 503.
 
 ---
 
@@ -274,8 +340,20 @@ cd backend && npm start
 ### Testing
 ```bash
 cd backend && npm test    # Mocha/Chai/Supertest
-cd frontend && npm test   # Mocha/Chai (chat utils)
+cd frontend && npm test   # Mocha/Chai (utils + components)
+cd frontend && npm run lint && npm run build
+
+# E2E: requires PostgreSQL schema + seed, backend/frontend deps and Chromium
+npm ci --prefix e2e && npx --prefix e2e playwright install chromium
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
+node backend/db/seed.dev.js
+npm test --prefix e2e
 ```
+
+The Playwright config starts the backend and Vite dev server itself (ports
+3001 and 5173 by default; override with `E2E_BACKEND_PORT` and
+`E2E_FRONTEND_PORT` if already in use). It refuses to run when
+`NODE_ENV=production` and resets the seed accounts used by the report scenario.
 
 ### Version Bumping
 ```bash
@@ -325,6 +403,7 @@ npm run release:major   # 1.9.0 -> 2.0.0
 - Admin refs: `ADMIN\d{3,}`
 - Messages: profanity filter on global chat
 - Suggestions: profanity filter on title and content
+- Reports: category/status/priority enums, description limit (`LIMITS.description`), 2000-char public replies, 3000-char internal notes, whitelisted context lengths, validated GitHub issue URL, per-user rate limits
 
 ### Security
 - All SQL queries use parameterized placeholders (`$1`, `$2`) — no string interpolation

@@ -141,6 +141,7 @@ io.to(`user:${userId}`).emit("message:private", msg); // Server → specific use
 | `ping:accepted` | Server → Sender | `{ id, receiver_id }` | Ping accepted |
 | `ping:refused` | Server → Sender | `{ id, receiver_id }` | Ping refused |
 | `user:registered` | Server → All | `newUser` | New user registered |
+| `report:updated` | Server → User | `{ reportId, kind }` | A report/reply/status changed; refetch over REST (no content) |
 | `bde:drag-*` | Client ↔ Server | various | Real-time Kanban drag sync |
 | `bde:update` | Server → BDE room | `{ id, statut, justification }` | Suggestion status updated |
 
@@ -164,6 +165,9 @@ The configured instance (`api/axios.js`) automatically:
 ---
 
 ## Complete API Route Reference
+
+Every response includes an `X-Request-Id` header (exposed via CORS) for error
+correlation; the frontend keeps the last failed request id for report context.
 
 ### Auth (`/api/auth`)
 
@@ -226,6 +230,47 @@ The configured instance (`api/axios.js`) automatically:
 | POST | `/:id/author` | Yes | developer | Reveal an anonymous author (`{ reason }`, audited) |
 | POST | `/report` | Yes | bde/admin | Generate PDF report |
 
+### Reports (`/api/reports`) (#186)
+
+Reporter endpoints. Users can only read their own reports; limits per user:
+5 creations/hour, 20 screenshot uploads/hour, 30 replies/hour.
+
+| Method | Path | Auth | Role | Description |
+|--------|------|------|------|-------------|
+| POST | `/attachments` | Yes | Any | Upload 1–3 screenshots (`files[]`) to private storage; returns attachment ids (24h drafts) |
+| GET | `/attachments/:id` | Yes | Owner/developer | Download private screenshot (`private, no-store`) |
+| DELETE | `/attachments/:id` | Yes | Owner | Delete own unlinked draft screenshot |
+| POST | `/` | Yes | Any | Create report `{ category, description, context?, attachment_ids? }` |
+| GET | `/` | Yes | Any | List own reports `?status=&category=&limit=&offset=` |
+| GET | `/:id` | Yes | Owner | Own report detail: description, context, messages, timeline events, attachments |
+| POST | `/:id/messages` | Yes | Owner | Reply in own thread; blocked when closed |
+
+Categories: `bug`, `account_login`, `security`, `content_not_loading`, `other`.
+Context accepts only `route`, `app_version`, `browser`, `os`, `time`,
+`last_error_id`; the backend sanitizes the route and drops unknown fields.
+`security` reports are forced to priority `high` (or `urgent`).
+
+### Dev Reports (`/api/dev/reports`) (#186)
+
+Developer-only (`report:manage`); admins have no access, including for security
+reports. Report content is encrypted and internal notes are never returned to
+reporters.
+
+| Method | Path | Auth | Role | Description |
+|--------|------|------|------|-------------|
+| GET | `/assignees` | Yes | developer | List developer accounts for assignment |
+| GET | `/` | Yes | developer | Canonical inbox with `?status=&category=&priority=&assignee=` filters |
+| GET | `/:id` | Yes | developer | Report detail with duplicate group, messages, internal notes, events, attachments; audits security views |
+| PATCH | `/:id` | Yes | developer | Update `{ status?, priority?, assignee_id?, github_issue_url?, closed_reason? }` on canonical report; propagates status to duplicates |
+| POST | `/:id/messages` | Yes | developer | Public reply `{ body, include_linked? }`; copies/notifies linked duplicates |
+| POST | `/:id/notes` | Yes | developer | Add encrypted internal note `{ body }` |
+| POST | `/:id/merge` | Yes | developer | Merge `{ canonical_id }` as duplicate (same category security class only) |
+
+Statuses: `received`, `in_progress`, `resolved`, `closed`; priorities: `low`,
+`normal`, `high`, `urgent`. `github_issue_url` is validated GitHub issue URL,
+stored only. Push/socket notifications carry no report content; socket events
+go to each user's own room and clients refetch via REST.
+
 ### Admin (`/api/admin`)
 
 | Method | Path | Auth | Role | Description |
@@ -266,7 +311,7 @@ The configured instance (`api/axios.js`) automatically:
 |--------|------|------|-------------|
 | GET | `/api/health` | No | Health check `{ status: "ok", time: Date }` |
 | GET | `/api/push/vapid-key` | No | Get VAPID public key |
-| GET | `/uploads/*` | No | Static file serving (avatars, chat) 7d cache |
+| GET | `/uploads/*` | No | Static file serving (avatars, chat only; report screenshots are private via `/api/reports/attachments/:id`) 7d cache |
 
 ---
 
@@ -287,3 +332,8 @@ The configured instance (`api/axios.js`) automatically:
 | `sessions` | Revocable refresh sessions | id (UUID), user_id, refresh_token_hash, previous_refresh_token_hash, csrf_token_hash, token_version, user_agent, ip, created_at, last_used_at, expires_at, revoked_at, revoked_reason |
 | `pings` | Peer-to-peer pings | sender_id, receiver_id, status (pending/accepted/refused) |
 | `chat_favorites` | Favorite contacts | user_id, contact_id (PK combo) |
+| `reports` | Unified user reports | id, reporter_id, category, description (encrypted), context (JSONB), status, priority, assignee_id, github_issue_url, duplicate_of_id, merged_at, closed_reason, created_at, updated_at, resolved_at, closed_at, origin |
+| `report_messages` | Public reporter/dev thread | id, report_id, author_id, author_side, author_role, body (encrypted), copied_from_id, created_at |
+| `report_internal_notes` | Developer-only notes | id, report_id, author_id, body (encrypted), created_at |
+| `report_events` | Reporter-visible timeline | id, report_id, type (created/status_changed/merged), actor_id, from_status, to_status, created_at |
+| `report_attachments` | Private report screenshots/drafts | id, report_id (NULL for drafts), uploader_id, storage_key, mime_type, size_bytes, created_at, expires_at |
