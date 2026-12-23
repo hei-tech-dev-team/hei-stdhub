@@ -131,7 +131,15 @@ psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
 # First admin account (password read from stdin, never in shell history).
 # DATA_KEY must be the production one, or the account's email cannot be read.
 cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run create-admin
+
+# Developer accounts: same options with --ref DEV001. This is the only way to get
+# one, 3 at most (MAX_DEV_ACCOUNTS). Every admin and developer is told in the app.
+cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run create-dev
 ```
+
+`admin_audit_log` is append-only: a trigger refuses UPDATE, DELETE and TRUNCATE. The
+database owner can still remove the trigger, so the database password stays critical.
+Every request by a developer that is not a GET is recorded as `dev.request`.
 
 
 Neon Free scales the compute to zero when idle: the keep-alive ping hits

@@ -122,6 +122,9 @@ assign that role; only a `developer` can.
 A session has an **absolute lifetime of 30 days**: rotation does not extend
 `expires_at`. A user must therefore log in again at least once every 30 days.
 
+Developer sessions are shorter (#131): 8 hours at most, and 30 minutes without a
+refresh. An open tab refreshes on its own, so it counts as activity.
+
 ### Second factor (#181)
 
 Codes from an authenticator app (RFC 6238: SHA-1, 6 digits, 30 seconds), in

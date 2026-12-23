@@ -1,4 +1,5 @@
 const { verifyAccessToken } = require("../services/tokenAuth");
+const { logAdminAction } = require("../services/auditLog");
 
 const PASSWORD_CHANGE_ROUTES = new Set(["GET /api/auth/me", "PATCH /api/auth/password", "POST /api/auth/logout-all"]);
 
@@ -11,6 +12,11 @@ module.exports = async function auth(req, res, next) {
     const user = await verifyAccessToken(header.split(" ")[1]);
     if (!user) return res.status(401).json({ error: "Token invalide." });
     req.user = user;
+    // Every change a developer asks for leaves a trace, refused ones included (#131).
+    if (user.role === "developer" && req.method !== "GET") {
+      const path = req.originalUrl.split("?")[0];
+      res.on("finish", () => logAdminAction(req, "dev.request", null, { method: req.method, path, status: res.statusCode }));
+    }
     // A one-time password only unlocks changing it (#128).
     if (user.must_change_password && !PASSWORD_CHANGE_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`))
       return res.status(403).json({
