@@ -8,7 +8,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
-import { can } from "../../shared/permissions";
+import { can, needsTwoFactor } from "../../shared/permissions";
 import {
   MAIN_TAB_PATHS,
   isBottomBarPath,
@@ -71,17 +71,20 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
+// Admins and developers get their pages once their second factor is on (#181).
+const deniedPath = (user) => (needsTwoFactor(user) ? "/profile?2fa=required" : "/");
+
 function AdminRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <LoadingFallback />;
-  if (!can(user, "user:list", "user")) return <Navigate to="/" replace />;
+  if (!can(user, "user:list", "user")) return <Navigate to={deniedPath(user)} replace />;
   return children;
 }
 
 function BDERoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <LoadingFallback />;
-  if (!can(user, "suggestion:read", "suggestion")) return <Navigate to="/" replace />;
+  if (!can(user, "suggestion:read", "suggestion")) return <Navigate to={deniedPath(user)} replace />;
   return children;
 }
 

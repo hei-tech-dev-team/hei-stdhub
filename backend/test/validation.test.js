@@ -3,6 +3,7 @@ const request = require("supertest");
 const app = require("../server");
 const { collectRoutes } = require("./helpers/appRoutes");
 const { UNKNOWN_ID } = require("./helpers/ids");
+const { loginAs } = require("./helpers/login");
 
 // Routes that write without reading a JSON body.
 const NO_BODY = new Set([
@@ -24,7 +25,7 @@ describe("VALIDATION — every request is checked by a schema (#140)", () => {
 
   before(async () => {
     for (const [who, ref] of [["admin", "ADMIN001"], ["teacher", "PROF001"]]) {
-      const res = await request(app).post("/api/auth/login").send({ ref, password: "password" });
+      const res = await loginAs(ref);
       tokens[who] = res.body.token;
     }
   });

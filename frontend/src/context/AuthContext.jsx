@@ -123,7 +123,7 @@ export function AuthProvider({ children }) {
         maybeSubscribePush(data.user.id);
       }
       if (data.first_login) setFirstLogin(true);
-      connectSocket();
+      if (data.token) connectSocket();
       return data;
     },
     [connectSocket, maybeSubscribePush],
@@ -131,8 +131,13 @@ export function AuthProvider({ children }) {
 
   const login = async (ref, password) => {
     const { data } = await authApi.post("/login", { ref, password });
-    applySession(data);
-    return data.user;
+    // With a second factor there is no session yet, only a challenge (#181).
+    return data.two_factor_required ? data : applySession(data);
+  };
+
+  const verifyLogin = async (challenge, code) => {
+    const { data } = await authApi.post("/2fa/verify", { challenge, code });
+    return applySession(data);
   };
 
   const register = async (formData) => {
@@ -191,6 +196,13 @@ export function AuthProvider({ children }) {
     return data;
   };
 
+  // Profile actions on the second factor: "setup", "enable", "recovery-codes", "disable".
+  const twoFactor = async (action, body) => {
+    await ensureAccessToken();
+    const { data } = await authApi.post(`/2fa/${action}`, body);
+    return applySession(data);
+  };
+
   const setUserAndSync = (userData) => {
     setUser(userData);
   };
@@ -201,6 +213,8 @@ export function AuthProvider({ children }) {
         user,
         setUser: setUserAndSync,
         login,
+        verifyLogin,
+        twoFactor,
         register,
         logout,
         logoutAll,

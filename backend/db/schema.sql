@@ -95,6 +95,22 @@ CREATE TABLE password_reset_tokens (
 CREATE INDEX idx_password_reset_user_active ON password_reset_tokens(user_id, expires_at)
   WHERE used_at IS NULL;
 
+-- Second factor (#181): a row means it is on. last_step stops a code from being used twice.
+CREATE TABLE user_two_factor (
+  user_id    UUID        PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret     TEXT        NOT NULL,
+  last_step  BIGINT      NOT NULL,
+  enabled_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE recovery_codes (
+  id      UUID        PRIMARY KEY DEFAULT uuidv7(),
+  user_id UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code    CHAR(64)    NOT NULL,
+  used_at TIMESTAMPTZ NULL,
+  UNIQUE (user_id, code)
+);
+
 CREATE TABLE invitations (
   id         UUID        PRIMARY KEY DEFAULT uuidv7(),
   code       CHAR(64)    NOT NULL UNIQUE,

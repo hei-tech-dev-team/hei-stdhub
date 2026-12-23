@@ -5,6 +5,7 @@ const bcrypt = require("bcryptjs");
 const app = require("../server");
 const db = require("../db");
 const { insertUser } = require("../db/seed.dev");
+const { loginAs } = require("./helpers/login");
 const {
   createSession,
   cleanupSessions,
@@ -63,9 +64,7 @@ describe("SESSIONS — refresh, rotation, revocation and lifecycle", () => {
       pseudo: "session_97601", password: hash, role: "student",
     });
 
-    const admin = await request(app)
-      .post("/api/auth/login")
-      .send({ ref: "ADMIN001", password: "password" });
+    const admin = await loginAs("ADMIN001");
     adminToken = admin.body.token;
   });
 

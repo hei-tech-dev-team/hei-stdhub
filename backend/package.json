@@ -10,7 +10,8 @@
     "release:patch": "node ../scripts/bump-version.js patch",
     "release:minor": "node ../scripts/bump-version.js minor",
     "release:major": "node ../scripts/bump-version.js major",
-    "create-admin": "node scripts/create-admin.js"
+    "create-admin": "node scripts/create-admin.js",
+    "reset-2fa": "node scripts/reset-2fa.js"
   },
   "keywords": [],
   "author": "",

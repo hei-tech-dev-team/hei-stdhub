@@ -2,6 +2,7 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const { UNKNOWN_ID } = require("./helpers/ids");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
@@ -25,9 +26,7 @@ const itWithStudent = (desc, fn) => {
 before(async () => {
   agent = request.agent(app);
   try {
-    const res = await agent
-      .post("/api/auth/login")
-      .send({ ref: "ADMIN001", password: "password" });
+    const res = await loginAs("ADMIN001");
     adminToken = res.body.token;
   } catch {
     adminToken = "";

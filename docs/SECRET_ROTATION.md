@@ -208,8 +208,8 @@ Checklist:
 ## 9. `DATA_KEY`: do not rotate by hand
 
 `DATA_KEY` encrypts personal data and also keys the email lookups. **Changing
-it in Render makes every name, email and message unreadable and blocks login by
-email.** Rotation needs a script that re-encrypts every table; it does not
+it in Render makes every name, email and message unreadable, blocks login by
+email and voids every second factor and recovery code.** Rotation needs a script that re-encrypts every table; it does not
 exist yet.
 
 - Keep a copy in the password manager. If it is lost, the data is lost.

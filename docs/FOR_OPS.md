@@ -340,6 +340,7 @@ still has its old value — rotate it, do not bypass the guard.
 - [ ] XSS: chat messages sanitized client-side with DOMPurify
 - [ ] Access token expires in 15 minutes and is kept in memory
 - [ ] Refresh cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/auth`
+- [ ] Every admin and developer has turned on their second factor and stored the recovery codes
 - [ ] `DATA_KEY` set on Render and backed up outside it
 - [ ] `AUTH_PROXY_SECRET` matches between Vercel and Render
 - [ ] Password reset tokens: keyed HMAC (`DATA_KEY`), 1-hour expiry, single-use
@@ -363,6 +364,18 @@ still has its old value — rotate it, do not bypass the guard.
 → Check that the `hei_refresh` cookie is present on `/api/auth`
 → In production, `Secure` requires HTTPS and the cookie must come from the Vercel proxy
 → Check `AUTH_PROXY_SECRET` and `API_URL` on Vercel
+
+### Lost phone (second factor)
+→ With a recovery code: log in, then Profile → "Changer de téléphone"
+→ Without one: check the person's identity first, then remove their second factor
+  from a computer with database access (`DATA_KEY` must be the production one):
+
+```bash
+cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run reset-2fa -- --ref ADMIN001
+```
+
+It closes their sessions and is recorded in `admin_audit_log`. They log in with
+their password and enroll again.
 
 ### "Code d'invitation invalide ou expiré"
 → Invitation codes expire after 7 days
