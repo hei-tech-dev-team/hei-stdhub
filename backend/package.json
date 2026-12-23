@@ -11,6 +11,7 @@
     "release:minor": "node ../scripts/bump-version.js minor",
     "release:major": "node ../scripts/bump-version.js major",
     "create-admin": "node scripts/create-admin.js",
+    "create-dev": "node scripts/create-admin.js --role developer",
     "reset-2fa": "node scripts/reset-2fa.js"
   },
   "keywords": [],

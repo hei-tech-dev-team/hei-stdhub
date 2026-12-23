@@ -16,6 +16,7 @@ async function main() {
   const { disable } = require("../services/twoFactor");
   const { revokeUserSessions } = require("../services/sessionService");
   const { logAdminAction } = require("../services/auditLog");
+  const { alertPrivileged } = require("../services/notificationService");
 
   const { rows } = await db.query("SELECT id FROM users WHERE ref = $1", [ref]);
   if (!rows[0]) throw new Error(`No account ${ref}`);
@@ -32,6 +33,7 @@ async function main() {
     client.release();
   }
   await logAdminAction({}, "auth.2fa.reset", rows[0].id, { source: "script" });
+  await alertPrivileged("Double authentification réinitialisée", `La double authentification de ${ref} a été retirée depuis le serveur.`);
   console.log(`Second factor of ${ref} removed, sessions closed.`);
 }
 

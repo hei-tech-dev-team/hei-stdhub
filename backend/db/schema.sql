@@ -348,10 +348,11 @@ CREATE INDEX idx_support_ticket_responses_ticket ON support_ticket_responses(tic
 
 -- ─── Operations ──────────────────────────────────────────────────────────────
 
--- Privileged actions and failed logins; details and ip are encrypted.
+-- Privileged actions and failed logins; details and ip are encrypted. Rows can only be added
+-- (#131), so actor_id is not a foreign key: it outlives the account.
 CREATE TABLE admin_audit_log (
   id         UUID        PRIMARY KEY DEFAULT uuidv7(),
-  actor_id   UUID        NULL REFERENCES users(id) ON DELETE SET NULL,
+  actor_id   UUID        NULL,
   actor_role VARCHAR(20) NULL,
   action     VARCHAR(64) NOT NULL,
   target_id  UUID        NULL,
@@ -362,6 +363,15 @@ CREATE TABLE admin_audit_log (
 
 CREATE INDEX idx_admin_audit_log_created_at ON admin_audit_log(created_at DESC);
 CREATE INDEX idx_admin_audit_log_target ON admin_audit_log(target_id);
+
+CREATE FUNCTION fn_append_only() RETURNS TRIGGER AS $$
+BEGIN
+  RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_admin_audit_log_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_audit_log
+  FOR EACH STATEMENT EXECUTE FUNCTION fn_append_only();
 
 -- Shared rate-limit counters (services/rateLimit.js).
 CREATE TABLE rate_limits (

@@ -90,6 +90,12 @@ async function saveNotificationsBatch(users, type, title, body, data) {
   }
 }
 
+/** Tells every admin and developer, in the app, about a change to privileged access (#131). */
+async function alertPrivileged(title, body) {
+  const { rows } = await db.query("SELECT id FROM users WHERE role IN ('admin', 'developer')");
+  await saveNotificationsBatch(rows.map((r) => r.id), "security", title, body, { title, body, url: "/profile" });
+}
+
 async function sendPushToUser(userId, { title, body, tag, url, type }) {
   const data = { title, body, tag, url, icon: "/logo.png" };
   await saveNotification(userId, type || "general", title, body, data);
@@ -131,4 +137,4 @@ async function sendPushToAll({ title, body, tag, url, type }) {
   }
 }
 
-module.exports = { sendPushToUser, sendPushToAll, sendPushWithConcurrency, saveNotification };
+module.exports = { alertPrivileged, sendPushToUser, sendPushToAll, sendPushWithConcurrency, saveNotification };

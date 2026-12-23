@@ -8,6 +8,8 @@ const {
   AUTH_CACHE_TTL_MS,
   MAX_SESSIONS_PER_USER,
   SESSION_RETENTION_DAYS,
+  DEV_SESSION_TTL_HOURS,
+  DEV_SESSION_IDLE_MINUTES,
 } = require("../config/auth");
 
 const cache = new Map();
@@ -116,7 +118,7 @@ const createSession = async ({ user, req, client = db, io, twoFactor = false }) 
     `INSERT INTO sessions
        (id, user_id, refresh_token, csrf_token, token_version,
         user_agent, ip, expires_at, two_factor_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ($8 * INTERVAL '1 day'),
+     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ($8 * INTERVAL '1 hour'),
              CASE WHEN $9 THEN NOW() END)`,
     [
       sid,
@@ -126,7 +128,7 @@ const createSession = async ({ user, req, client = db, io, twoFactor = false }) 
       tokenVersion,
       userAgent,
       ip,
-      REFRESH_TOKEN_TTL_DAYS,
+      user.role === "developer" ? DEV_SESSION_TTL_HOURS : REFRESH_TOKEN_TTL_DAYS * 24,
       twoFactor,
     ],
   );
@@ -150,6 +152,7 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
               s.csrf_token,
               s.token_version AS session_token_version,
               s.expires_at,
+              s.last_used_at,
               s.revoked_at,
               u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
               COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
@@ -174,7 +177,11 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
       return { error: "revoked", sessionId: session.session_id };
     }
 
-    if (new Date(session.expires_at).getTime() <= Date.now()) {
+    const idleDeveloper =
+      session.role === "developer" &&
+      Date.now() - new Date(session.last_used_at).getTime() > DEV_SESSION_IDLE_MINUTES * 60 * 1000;
+
+    if (idleDeveloper || new Date(session.expires_at).getTime() <= Date.now()) {
       await client.query(
         `UPDATE sessions SET revoked_at = NOW(), revoked_reason = 'expired' WHERE id = $1`,
         [session.session_id],
