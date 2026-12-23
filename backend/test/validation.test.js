@@ -14,6 +14,7 @@ const NO_BODY = new Set([
   "PATCH /api/admin/users/:id/role-upgrade",
   "PATCH /api/messages/:id/seen",
   "POST /api/messages/upload",
+  "POST /api/reports/attachments",
   "PATCH /api/pings/:id/accept",
   "PATCH /api/pings/:id/refuse",
   "POST /api/suggestions/confirm",

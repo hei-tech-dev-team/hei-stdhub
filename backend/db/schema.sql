@@ -5,7 +5,7 @@
 -- Personal data never sits in clear (services/crypto.js):
 --   * encrypted (AES-256-GCM, readable by the API): users.email/nom/prenom,
 --     sessions.ip/user_agent, messages.content, suggestions.titre/contenu/justification,
---     support tickets and responses, bug reports, push subscriptions and
+--     report descriptions/messages/notes, push subscriptions and
 --     notifications, admin_audit_log.details/ip;
 --   * one-way (bcrypt or keyed HMAC, only ever compared): users.password,
 --     sessions.refresh_token/previous_refresh_token/csrf_token,
@@ -308,43 +308,88 @@ CREATE TABLE push_notifications (
 CREATE INDEX idx_push_notifications_user_unread ON push_notifications(user_id) WHERE is_read = FALSE;
 CREATE INDEX idx_push_notifications_created ON push_notifications(created_at);
 
--- ─── Support and bug reports ─────────────────────────────────────────────────
+-- ─── Reports (signalements) ──────────────────────────────────────────────────
 
-CREATE TABLE bug_reports (
-  id          UUID        PRIMARY KEY DEFAULT uuidv7(),
-  reporter_id UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title       TEXT        NOT NULL,
-  description TEXT        NOT NULL,
-  page        VARCHAR(255) NULL,
-  severity    VARCHAR(20) NOT NULL DEFAULT 'medium',
-  status      VARCHAR(20) NOT NULL DEFAULT 'open',
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  resolved_at TIMESTAMPTZ NULL
+CREATE TABLE reports (
+  id              UUID         PRIMARY KEY DEFAULT uuidv7(),
+  reporter_id     UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category        VARCHAR(32)  NOT NULL CHECK (category IN ('bug', 'account_login', 'security', 'content_not_loading', 'other')),
+  title           TEXT         NULL,
+  description     TEXT         NOT NULL,
+  context         JSONB        NOT NULL DEFAULT '{}'::jsonb,
+  status          VARCHAR(20)  NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'in_progress', 'resolved', 'closed')),
+  priority        VARCHAR(16)  NOT NULL DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+  assignee_id     UUID         NULL REFERENCES users(id) ON DELETE SET NULL,
+  github_issue_url TEXT        NULL,
+  duplicate_of_id UUID         NULL REFERENCES reports(id) ON DELETE SET NULL,
+  merged_at       TIMESTAMPTZ  NULL,
+  closed_reason   VARCHAR(20)  NULL CHECK (closed_reason IS NULL OR closed_reason IN ('resolved', 'abuse', 'duplicate', 'other')),
+  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+  resolved_at     TIMESTAMPTZ  NULL,
+  closed_at       TIMESTAMPTZ  NULL,
+  origin          VARCHAR(24)  NOT NULL DEFAULT 'signal',
+  CONSTRAINT reports_security_priority CHECK (category <> 'security' OR priority IN ('high', 'urgent')),
+  CONSTRAINT reports_not_self_duplicate CHECK (duplicate_of_id IS NULL OR duplicate_of_id <> id)
 );
 
-CREATE TABLE support_tickets (
-  id          UUID         PRIMARY KEY DEFAULT uuidv7(),
-  reporter_id UUID         NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  title       TEXT         NOT NULL,
-  description TEXT         NOT NULL,
-  page        VARCHAR(255) NULL,
-  status      VARCHAR(20)  NOT NULL DEFAULT 'open',
-  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
-  updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW()
-);
+CREATE INDEX idx_reports_reporter ON reports(reporter_id, updated_at DESC);
+CREATE INDEX idx_reports_inbox ON reports(duplicate_of_id, status, priority, updated_at DESC);
+CREATE INDEX idx_reports_assignee ON reports(assignee_id) WHERE assignee_id IS NOT NULL;
 
-CREATE TRIGGER trg_support_tickets_updated_at BEFORE UPDATE ON support_tickets
+CREATE TRIGGER trg_reports_updated_at BEFORE UPDATE ON reports
   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
-CREATE TABLE support_ticket_responses (
+CREATE TABLE report_messages (
+  id             UUID        PRIMARY KEY DEFAULT uuidv7(),
+  report_id      UUID        NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  author_id      UUID        NULL REFERENCES users(id) ON DELETE SET NULL,
+  author_side    VARCHAR(16) NOT NULL CHECK (author_side IN ('reporter', 'staff')),
+  author_role    VARCHAR(20) NULL,
+  body           TEXT        NOT NULL,
+  copied_from_id UUID        NULL REFERENCES report_messages(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_report_messages_report ON report_messages(report_id, created_at ASC);
+
+CREATE TABLE report_internal_notes (
   id         UUID        PRIMARY KEY DEFAULT uuidv7(),
-  ticket_id  UUID        NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
-  user_id    UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  response   TEXT        NOT NULL,
+  report_id  UUID        NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  author_id  UUID        NULL REFERENCES users(id) ON DELETE SET NULL,
+  body       TEXT        NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX idx_support_ticket_responses_ticket ON support_ticket_responses(ticket_id);
+CREATE INDEX idx_report_internal_notes_report ON report_internal_notes(report_id, created_at ASC);
+
+-- Reporter-visible timeline only. Internal actions live in admin_audit_log.
+CREATE TABLE report_events (
+  id          UUID        PRIMARY KEY DEFAULT uuidv7(),
+  report_id   UUID        NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  type        VARCHAR(24) NOT NULL CHECK (type IN ('created', 'status_changed', 'merged')),
+  actor_id    UUID        NULL REFERENCES users(id) ON DELETE SET NULL,
+  from_status VARCHAR(20) NULL,
+  to_status   VARCHAR(20) NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_report_events_report ON report_events(report_id, created_at ASC);
+
+CREATE TABLE report_attachments (
+  id            UUID        PRIMARY KEY DEFAULT uuidv7(),
+  report_id     UUID        NULL REFERENCES reports(id) ON DELETE CASCADE,
+  uploader_id   UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  storage_key   TEXT        NOT NULL,
+  resource_type VARCHAR(20) NOT NULL DEFAULT 'image',
+  mime_type     VARCHAR(100) NOT NULL,
+  size_bytes    INTEGER     NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at    TIMESTAMPTZ NULL
+);
+
+CREATE INDEX idx_report_attachments_report ON report_attachments(report_id);
+CREATE INDEX idx_report_attachments_drafts ON report_attachments(expires_at) WHERE report_id IS NULL;
 
 -- ─── Operations ──────────────────────────────────────────────────────────────
 

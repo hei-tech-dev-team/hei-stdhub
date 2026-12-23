@@ -11,6 +11,7 @@ node_modules/
 
 # Fichiers uploadés par les utilisateurs
 uploads/
+private-uploads/
 
 # Flask-Mail virtual environment
 flaskmail/venv/
