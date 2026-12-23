@@ -88,6 +88,8 @@ frontend/src/
 ### `context/AuthContext.jsx` — Auth State
 - On mount: reads `hei_csrf`, refreshes the session, loads the user; no token is read from `localStorage`
 - `login(ref, password)`: `POST /auth/login`, stores access token in memory, triggers push subscribe
+- `verifyLogin(challenge, code)`: second login step when `login` returns `two_factor_required`
+- `twoFactor(action, body)`: profile actions on `/auth/2fa/*`; applies the new session when there is one
 - `register(formData)`: `POST /auth/register`, stores access token in memory, triggers push subscribe
 - `changePassword()`: `PATCH /password` on `authApi` (`/api/auth/password`), applies the replacement session returned by the server
 - `logout()` / `logoutAll()`: revoke server-side sessions, clear local state and socket

@@ -96,6 +96,15 @@ api.interceptors.response.use(
       window.location.href = "/profile?password=required";
     }
 
+    // Admins and developers must turn on their second factor first (#181).
+    if (
+      status === 403 &&
+      err.response?.data?.code === "TWO_FACTOR_REQUIRED" &&
+      window.location.pathname !== "/profile"
+    ) {
+      window.location.href = "/profile?2fa=required";
+    }
+
     if (status === 401 && !isAuthRoute && !config?.__authRetried) {
       config.__authRetried = true;
       try {

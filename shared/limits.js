@@ -12,6 +12,7 @@ module.exports = {
     password: 128,
     loginIdentifier: 150,
     inviteCode: 50,
+    twoFactorCode: 20,
     message: 2000,
     postTitle: 150,
     postContent: 5000,

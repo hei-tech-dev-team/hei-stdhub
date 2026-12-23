@@ -10,11 +10,12 @@ const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const { validate, z, str, text, email } = require("../middleware/validate");
 const { LIMITS } = require("../../shared/limits");
-const { can } = require("../../shared/permissions");
+const { can, needsTwoFactor } = require("../../shared/permissions");
+const twoFactor = require("../services/twoFactor");
 const storage = require("../services/storage");
 const { sendPasswordResetEmail } = require("../services/mailer");
 const { sendPushToUser } = require("../services/notificationService");
-const { signAccessToken, verifyAccessToken } = require("../services/tokenAuth");
+const { signAccessToken, verifyAccessToken, signStepToken, verifyStepToken } = require("../services/tokenAuth");
 const {
   createSession,
   publicUser,
@@ -118,7 +119,7 @@ const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
 
 // Members sign in with their school ref, email or pseudo (#182).
 const LOGIN_FIELDS = `id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
-              token_version, must_change_password`;
+              token_version, must_change_password, ${twoFactor.twoFactorColumn("users")}`;
 const findLoginUser = async (value) => {
   const where = value.includes("@")
     ? ["email_lookup = $1", emailLookup(value)]
@@ -425,28 +426,195 @@ router.post("/login", validate({ body: loginBody }), loginAccountLimiter, async 
       return res.status(401).json({ error: "Identifiant ou mot de passe incorrect." });
     }
 
-    const isFirstLogin = user.first_login;
-    if (isFirstLogin) {
-      await db.query("UPDATE users SET first_login = FALSE WHERE id = $1", [user.id]);
+    // Password alone is not enough: no session until the second step (#181).
+    if (user.two_factor) {
+      res.set("Cache-Control", "no-store");
+      return res.json({
+        two_factor_required: true,
+        challenge: signStepToken("login", user, { ttl: "5m" }),
+      });
     }
-
-    const access = {
-      role: user.role,
-      bde: user.role === "bde",
-      admin: user.role === "admin",
-      teacher: user.role === "teacher",
-      developer: user.role === "developer",
-    };
-
-    return issueSession(req, res, user, {
-      extra: {
-        first_login: isFirstLogin,
-        must_change_password: user.must_change_password,
-        access,
-      },
-    });
+    return await completeLogin(req, res, user);
   } catch (err) {
     console.error(err);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+const completeLogin = async (req, res, user) => {
+  if (user.first_login) await db.query("UPDATE users SET first_login = FALSE WHERE id = $1", [user.id]);
+  return issueSession(req, res, user, {
+    extra: {
+      first_login: user.first_login,
+      must_change_password: user.must_change_password,
+      access: {
+        role: user.role,
+        bde: user.role === "bde",
+        admin: user.role === "admin",
+        teacher: user.role === "teacher",
+        developer: user.role === "developer",
+      },
+    },
+  });
+};
+
+// ─── Second factor (#181) ────────────────────────────────────────────────────
+
+const TOTP_REQUIRED = "Code requis.";
+const twoFactorCode = text(LIMITS.twoFactorCode, TOTP_REQUIRED);
+const WRONG_CODE = "Code incorrect ou déjà utilisé.";
+
+const notifyTwoFactor = (userId, title, body) =>
+  sendPushToUser(userId, { title, body, tag: "two-factor", url: "/profile", type: "security" }).catch(() => {});
+
+// Wrong codes per account, whatever the IP and the route: a 6-digit code must
+// not be guessable. Successful requests are not counted.
+const twoFactorLimiter = limiter({
+  name: "two-factor",
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `user:${req.user?.id ?? req.challenge.sub}`,
+  handler: async (req, res, next, options) => {
+    if (req.rateLimit.used === options.limit + 1) {
+      const userId = req.user?.id ?? req.challenge.sub;
+      await logAdminAction(req, "auth.2fa.locked", userId);
+      notifyTwoFactor(userId, "Codes de connexion refusés", "Plusieurs codes incorrects ont été saisis sur votre compte. Si ce n'était pas vous, changez votre mot de passe.");
+    }
+    res.status(options.statusCode).json(options.message);
+  },
+  message: { error: "Trop de codes incorrects, réessayez dans 15 minutes." },
+});
+
+/** Uses up a code and records the outcome. False when it is wrong. */
+const checkCode = async (req, userId, code) => {
+  const kind = await twoFactor.consumeCode(userId, code);
+  if (!kind) await logAdminAction(req, "auth.2fa.failed", userId);
+  if (kind === "recovery") {
+    const { rows } = await db.query(
+      "SELECT COUNT(*)::int AS left FROM recovery_codes WHERE user_id = $1 AND used_at IS NULL",
+      [userId],
+    );
+    await logAdminAction(req, "auth.2fa.recovery_used", userId, { left: rows[0].left });
+    notifyTwoFactor(userId, "Code de secours utilisé", `Un code de secours a été utilisé sur votre compte. Codes restants : ${rows[0].left}.`);
+  }
+  return Boolean(kind);
+};
+
+const inTransaction = async (work) => {
+  const client = await db.pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+const readChallenge = (req, res, next) => {
+  req.challenge = verifyStepToken("login", req.body.challenge);
+  if (!req.challenge)
+    return res.status(401).json({ error: "Connexion expirée, saisissez à nouveau votre mot de passe.", code: "CHALLENGE_EXPIRED" });
+  next();
+};
+
+const stepToken = str(1000, "Champs requis.").min(1, "Champs requis.");
+
+router.post("/2fa/verify", validate({ body: { challenge: stepToken, code: twoFactorCode } }), readChallenge, twoFactorLimiter, async (req, res) => {
+  try {
+    const { rows } = await db.query(`SELECT ${LOGIN_FIELDS} FROM users WHERE id = $1`, [req.challenge.sub]);
+    const user = openRow(rows[0], USER_FIELDS);
+    if (!user?.two_factor || user.token_version !== req.challenge.tv)
+      return res.status(401).json({ error: "Connexion expirée, saisissez à nouveau votre mot de passe.", code: "CHALLENGE_EXPIRED" });
+    if (!(await checkCode(req, user.id, req.body.code)))
+      return res.status(401).json({ error: WRONG_CODE });
+    return await completeLogin(req, res, user);
+  } catch (err) {
+    console.error("ERREUR /auth/2fa/verify:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+// Nothing is saved yet: the new key travels in a signed token until a code
+// confirms it, so the current app keeps working if the user stops here.
+router.post("/2fa/setup", auth, requirePermission("user:edit", "user"), validate({ body: { password: str(LIMITS.password, "Mot de passe requis.").min(1, "Mot de passe requis."), code: twoFactorCode.optional() } }), twoFactorLimiter, async (req, res) => {
+  try {
+    const { rows } = await db.query("SELECT password FROM users WHERE id = $1", [req.user.id]);
+    if (!(await bcrypt.compare(req.body.password, rows[0].password)))
+      return res.status(400).json({ error: "Mot de passe incorrect." });
+    if (req.user.two_factor) {
+      if (!req.body.code) return res.status(400).json({ error: TOTP_REQUIRED });
+      if (!(await checkCode(req, req.user.id, req.body.code))) return res.status(400).json({ error: WRONG_CODE });
+    }
+    const secret = twoFactor.generateSecret();
+    res.set("Cache-Control", "no-store");
+    res.json({
+      secret,
+      otpauth_url: twoFactor.otpauthUrl(secret, req.user.ref),
+      setup: signStepToken("setup", req.user, { ttl: "15m", secret }),
+    });
+  } catch (err) {
+    console.error("ERREUR /auth/2fa/setup:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.post("/2fa/enable", auth, requirePermission("user:edit", "user"), validate({ body: { setup: stepToken, code: twoFactorCode } }), twoFactorLimiter, async (req, res) => {
+  try {
+    const setup = verifyStepToken("setup", req.body.setup);
+    if (!setup || setup.sub !== req.user.id || setup.tv !== req.user.token_version)
+      return res.status(400).json({ error: "Activation expirée, recommencez.", code: "SETUP_EXPIRED" });
+    const step = twoFactor.matchingStep(setup.secret, req.body.code.replace(/\s/g, ""));
+    if (step === null) return res.status(400).json({ error: "Code incorrect. Vérifiez l'heure de votre téléphone." });
+
+    // Every other device signs in again, with a code this time.
+    const { codes, tokenVersion } = await inTransaction(async (client) => {
+      const { tokenVersion } = await revokeUserSessions(req.user.id, "2fa_enabled", { client });
+      return { codes: await twoFactor.enable(client, req.user.id, setup.secret, step), tokenVersion };
+    });
+    disconnectUser(req.app.get("io"), req.user.id, "2fa_enabled", false);
+    await logAdminAction(req, "auth.2fa.enabled", req.user.id);
+    notifyTwoFactor(req.user.id, "Double authentification activée", "Un code sera demandé à chaque connexion.");
+    return await issueSession(req, res, { ...req.user, two_factor: true, token_version: tokenVersion }, {
+      extra: { recovery_codes: codes },
+    });
+  } catch (err) {
+    console.error("ERREUR /auth/2fa/enable:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.post("/2fa/recovery-codes", auth, requirePermission("user:edit", "user"), validate({ body: { code: twoFactorCode } }), twoFactorLimiter, async (req, res) => {
+  try {
+    if (!(await checkCode(req, req.user.id, req.body.code))) return res.status(400).json({ error: WRONG_CODE });
+    const codes = await inTransaction((client) => twoFactor.replaceRecoveryCodes(client, req.user.id));
+    await logAdminAction(req, "auth.2fa.recovery_codes", req.user.id);
+    notifyTwoFactor(req.user.id, "Codes de secours remplacés", "Vos anciens codes de secours ne fonctionnent plus.");
+    res.set("Cache-Control", "no-store");
+    res.json({ recovery_codes: codes });
+  } catch (err) {
+    console.error("ERREUR /auth/2fa/recovery-codes:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.post("/2fa/disable", auth, requirePermission("user:edit", "user"), validate({ body: { code: twoFactorCode } }), twoFactorLimiter, async (req, res) => {
+  if (needsTwoFactor({ role: req.user.role, two_factor: false }))
+    return res.status(403).json({ error: "La double authentification est obligatoire pour votre rôle." });
+  try {
+    if (!(await checkCode(req, req.user.id, req.body.code))) return res.status(400).json({ error: WRONG_CODE });
+    await inTransaction((client) => twoFactor.disable(client, req.user.id));
+    invalidateUserCache(req.user.id);
+    await logAdminAction(req, "auth.2fa.disabled", req.user.id);
+    notifyTwoFactor(req.user.id, "Double authentification désactivée", "Votre mot de passe suffit de nouveau pour vous connecter. Si ce n'était pas vous, changez-le.");
+    res.json({ user: publicUser({ ...req.user, two_factor: false }) });
+  } catch (err) {
+    console.error("ERREUR /auth/2fa/disable:", err.message);
     res.status(500).json({ error: "Erreur serveur." });
   }
 });
@@ -833,7 +1001,7 @@ router.post("/reset-password", resetPasswordLimiter, validate({ body: resetBody 
 router.get("/me", auth, requirePermission("user:read", "user"), async (req, res) => {
   try {
     const { rows } = await db.query(
-      `SELECT id, ref, nom, prenom, email, pseudo, role, ues, avatar
+      `SELECT id, ref, nom, prenom, email, pseudo, role, ues, avatar, ${twoFactor.twoFactorColumn("users")}
        FROM users WHERE id=$1`,
       [req.user.id],
     );
@@ -872,7 +1040,7 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), validate(
 
     const { rows } = await db.query(
       `UPDATE users SET pseudo=$1 WHERE id=$2
-       RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
+       RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, ${twoFactor.twoFactorColumn("users")}`,
       [pseudo, req.user.id],
     );
     invalidateUserCache(req.user.id);
@@ -903,7 +1071,7 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), validate
       const { rows: updated } = await client.query(
         `UPDATE users SET password=$1, must_change_password = FALSE,
                 token_version = token_version + 1 WHERE id=$2
-         RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, token_version`,
+         RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, token_version, ${twoFactor.twoFactorColumn("users")}`,
         [hash, req.user.id],
       );
       user = openRow(updated[0], USER_FIELDS);
@@ -957,7 +1125,7 @@ router.patch("/avatar", auth, requirePermission("user:edit", "user"), storage.av
     const { url } = await storage.saveFile(req.file, "avatars");
     const { rows } = await db.query(
       `UPDATE users SET avatar=$1 WHERE id=$2
-       RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
+       RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, ${twoFactor.twoFactorColumn("users")}`,
       [url.startsWith("/") ? `${req.protocol}://${req.get("host")}${url}` : url, req.user.id],
     );
     invalidateUserCache(req.user.id);

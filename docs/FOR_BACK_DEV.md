@@ -265,6 +265,8 @@ No year or level is stored (#177): WEB1, PROG1, SYS1, DONNEES1, THEORIE1-P1, THE
 ### Tables
 - `users` — id, ref (UNIQUE), nom, prenom, email (UNIQUE), pseudo (UNIQUE), password, role (ENUM), avatar, ues (TEXT[]), first_login (DEFAULT TRUE), created_at, updated_at (auto-trigger)
 - `password_reset_tokens` — id, user_id (FK), token_hash (SHA-256, UNIQUE), expires_at, used_at
+- `user_two_factor` — user_id (PK, FK), secret, last_step, enabled_at; a row means the second factor is on
+- `recovery_codes` — id, user_id (FK), code, used_at
 - `supports` — id, ue (CHECK valid), label, url (https://), author_id
 - `messages` — id, sender_id, receiver_id (NULL for global), content (NOT NULL), is_global, seen, seen_at, created_at, indexes on sender/receiver/created
 - `global_chat_read` — user_id (PK, FK), last_read_msg_id, updated_at

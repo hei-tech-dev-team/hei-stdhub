@@ -25,6 +25,34 @@ function signAccessToken(user) {
   );
 }
 
+// Short-lived proof of one step of the 2FA flows (#181). The audience differs from
+// access tokens, so neither can stand in for the other. `tv` voids it after a
+// password change or any other global sign-out.
+const stepAudience = (purpose) => `${JWT_AUDIENCE}/2fa-${purpose}`;
+
+function signStepToken(purpose, user, { ttl, ...claims }) {
+  return jwt.sign({ ...claims, tv: user.token_version ?? 0 }, process.env.JWT_SECRET, {
+    algorithm: "HS256",
+    expiresIn: ttl,
+    subject: String(user.id),
+    issuer: JWT_ISSUER,
+    audience: stepAudience(purpose),
+  });
+}
+
+/** Claims of a step token, or null. The caller compares `tv` with the account. */
+function verifyStepToken(purpose, token) {
+  try {
+    return jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: JWT_ALGORITHMS,
+      issuer: JWT_ISSUER,
+      audience: stepAudience(purpose),
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function verifyAccessToken(token) {
   let decoded;
   try {
@@ -63,4 +91,4 @@ async function revokeUserTokens(userId, client = db) {
   return rows[0]?.token_version;
 }
 
-module.exports = { signAccessToken, verifyAccessToken, revokeUserTokens, JWT_ALGORITHMS };
+module.exports = { signStepToken, verifyStepToken, signAccessToken, verifyAccessToken, revokeUserTokens, JWT_ALGORITHMS };
