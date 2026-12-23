@@ -21,7 +21,10 @@ const enroll = (userId) =>
  */
 async function loginAs(ref, password = "password") {
   const res = await request(app).post("/api/auth/login").send({ ref, password });
-  if (["admin", "developer"].includes(res.body.user?.role)) await enroll(res.body.user.id);
+  if (["admin", "developer"].includes(res.body.user?.role)) {
+    await enroll(res.body.user.id);
+    await db.query("UPDATE sessions SET two_factor_at = NOW() WHERE id = $1", [jwt.decode(res.body.token).sid]);
+  }
   if (!res.body.two_factor_required) return res;
   await enroll(jwt.decode(res.body.challenge).sub);
   return request(app)

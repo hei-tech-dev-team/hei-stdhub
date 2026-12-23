@@ -5,6 +5,7 @@ uuidParams(router, "id");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const requireFreshCode = require("../middleware/requireFreshCode");
 const { validate, z, str, text, page } = require("../middleware/validate");
 const { LIMITS } = require("../../shared/limits");
 const { encrypt, decrypt, openRow, USER_FIELDS } = require("../services/crypto");
@@ -130,7 +131,7 @@ router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"),
 });
 
 // Abuse only: a developer can reveal an anonymous author, with a reason and never without a trace.
-router.post("/:id/author", auth, requirePermission("suggestion:author", "suggestion"), validate({ body: { reason: text(500, "Motif requis.") } }), async (req, res) => {
+router.post("/:id/author", auth, requirePermission("suggestion:author", "suggestion"), validate({ body: { reason: text(500, "Motif requis.") } }), requireFreshCode, async (req, res) => {
   const { reason } = req.body;
 
   try {

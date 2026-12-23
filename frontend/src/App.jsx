@@ -21,6 +21,7 @@ import OnboardingModal from "./components/ui/OnboardingModal";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import FeedNotification from "./components/layout/FeedNotification";
 import BottomTabBar from "./components/layout/BottomTabBar";
+import StepUpDialog from "./components/ui/StepUpDialog";
 import InstallPrompt from "./components/ui/InstallPrompt";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -156,6 +157,7 @@ export default function App() {
       </Suspense>
       {showBottomTabBar && <BottomTabBar />}
       {user && <FeedNotification />}
+      {user && <StepUpDialog />}
       {user && firstLogin && <OnboardingModal />}
       {/* Install banner is rendered for all users but suppressed during the
           onboarding flow to avoid stacking competing modals/banners on first

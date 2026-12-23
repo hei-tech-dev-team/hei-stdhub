@@ -3,6 +3,7 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const requireFreshCode = require("../middleware/requireFreshCode");
 const { validate, z, str, text, email, count, page } = require("../middleware/validate");
 const { LIMITS } = require("../../shared/limits");
 const { logAdminAction } = require("../services/auditLog");
@@ -151,7 +152,7 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
       }
 });
 
-router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), validate({ body: { role } }), async (req, res) => {
+router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), validate({ body: { role } }), requireFreshCode, async (req, res) => {
       const { role } = req.body;
       if (req.params.id === req.user.id)
             return res.status(403).json({ error: "Impossible de modifier votre propre rôle." });
@@ -208,7 +209,7 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       }
 });
 
-router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"), validate({ body: { email: email("Email invalide.") } }), async (req, res) => {
+router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"), validate({ body: { email: email("Email invalide.") } }), requireFreshCode, async (req, res) => {
       const { email: newEmail } = req.body;
       try {
             const target = await loadManageableTarget(req, res);
@@ -248,7 +249,7 @@ router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"),
       }
 });
 
-router.delete("/users/:id", auth, requirePermission("user:delete", "user"), async (req, res) => {
+router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requireFreshCode, async (req, res) => {
       if (req.params.id === req.user.id)
             return res
                   .status(400)
@@ -271,7 +272,7 @@ router.delete("/users/:id", auth, requirePermission("user:delete", "user"), asyn
       }
 });
 
-router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrade", "user"), async (req, res) => {
+router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrade", "user"), requireFreshCode, async (req, res) => {
       try {
             const { rows } = await db.query(
                   "SELECT id, role FROM users WHERE id = $1",
