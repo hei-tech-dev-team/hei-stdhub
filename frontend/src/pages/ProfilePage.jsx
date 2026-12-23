@@ -26,6 +26,7 @@ import {
   faTrash,
   faRightFromBracket,
 } from "@fortawesome/free-solid-svg-icons";
+import { LIMITS } from "../../../shared/limits";
 
 const ROLE_LABEL = {
   student: {
@@ -379,6 +380,7 @@ export default function ProfilePage() {
                 <form onSubmit={handlePseudo} className="flex gap-2">
                   <input
                     className="input-field flex-1"
+                    maxLength={LIMITS.pseudo}
                     value={pseudo}
                     onChange={(e) => setPseudo(e.target.value)}
                     placeholder="Nouveau pseudo"

@@ -12,6 +12,7 @@ import {
 import api from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
 import UserAvatar from "../ui/UserAvatar";
+import { LIMITS } from "../../../../shared/limits";
 
 const ROLE_BADGE = {
   bde: { label: "BDE", cls: "bg-amber-50 text-amber-700" },
@@ -286,6 +287,7 @@ const ContactList = memo(function ContactList({ contacts, activeId, onSelect, on
                          focus:outline-none focus:bg-white focus:border-gold/50 focus:ring-1 focus:ring-gold/20
                          transition-all duration-200"
               placeholder="Rechercher un pseudo ou une référence..."
+              maxLength={LIMITS.search}
               value={searchQuery}
               onChange={(e) => handleSearch(e.target.value)}
             />

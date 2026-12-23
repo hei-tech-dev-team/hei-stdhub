@@ -2,15 +2,23 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const { validate, z, str, uuid } = require("../middleware/validate");
 const { encrypt, decrypt, lookup } = require("../services/crypto");
-const { isUuid } = require("../services/ids");
 const router = express.Router();
 
+const subscriptionBody = {
+  subscription: z.object(
+    {
+      endpoint: str(2048, "Subscription requise."),
+      keys: z.object({ auth: str(255).optional(), p256dh: str(255).optional() }).optional(),
+    },
+    { error: "Subscription requise." },
+  ),
+};
+
 // Subscribe to push notifications
-router.post("/subscribe", auth, requirePermission("push:subscribe", "push"), async (req, res) => {
+router.post("/subscribe", auth, requirePermission("push:subscribe", "push"), validate({ body: subscriptionBody }), async (req, res) => {
   const { subscription } = req.body;
-  if (!subscription?.endpoint)
-    return res.status(400).json({ error: "Subscription requise." });
 
   try {
     const { rows } = await db.query(
@@ -34,9 +42,8 @@ router.post("/subscribe", auth, requirePermission("push:subscribe", "push"), asy
 });
 
 // Unsubscribe
-router.delete("/subscribe", auth, requirePermission("push:unsubscribe", "push"), async (req, res) => {
+router.delete("/subscribe", auth, requirePermission("push:unsubscribe", "push"), validate({ body: { endpoint: str(2048, "Endpoint requis.") } }), async (req, res) => {
   const { endpoint } = req.body;
-  if (!endpoint) return res.status(400).json({ error: "Endpoint requis." });
 
   try {
     await db.query(
@@ -74,12 +81,8 @@ router.get("/notifications", auth, requirePermission("push:notifications:list", 
 });
 
 // Mark notifications as read
-router.patch("/notifications/read", auth, requirePermission("push:notifications:markRead", "push"), async (req, res) => {
+router.patch("/notifications/read", auth, requirePermission("push:notifications:markRead", "push"), validate({ body: { ids: z.array(uuid(), { error: "IDs requis." }).min(1, "IDs requis.") } }), async (req, res) => {
   const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0) {
-    return res.status(400).json({ error: "IDs requis." });
-  }
-  if (!ids.every(isUuid)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     await db.query(
       `UPDATE push_notifications SET is_read=TRUE

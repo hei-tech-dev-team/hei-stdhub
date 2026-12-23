@@ -5,7 +5,8 @@ uuidParams(router, "id");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const maxLength = require("../middleware/maxLength");
+const { validate, z, str, text, page } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 const { encrypt, decrypt, openRow, USER_FIELDS } = require("../services/crypto");
 const { logAdminAction } = require("../services/auditLog");
 const { sendPushToAll } = require("../services/notificationService");
@@ -35,19 +36,47 @@ const open = (row) => ({
   }),
 });
 
+const STATUTS = ["recu", "accepte", "a_discuter", "refuse"];
+const REQUIRED = "Titre et contenu requis.";
+const createBody = {
+  titre: text(LIMITS.title, REQUIRED),
+  contenu: text(LIMITS.description, REQUIRED),
+  anonyme: z.boolean().default(false),
+};
+const reviewBody = z
+  .object({
+    statut: z.enum(STATUTS, { error: "Statut invalide." }),
+    justification: str(LIMITS.justification).trim().nullish(),
+  })
+  .refine((b) => b.statut !== "refuse" || b.justification, "Justification requise pour un refus.");
+const reportBody = {
+  suggestions: z
+    .array(
+      z.object({
+        titre: str(LIMITS.title),
+        contenu: str(LIMITS.description),
+        statut: z.enum(STATUTS),
+        justification: str(LIMITS.justification).nullish(),
+        anonyme: z.boolean().nullish(),
+        nom: str(LIMITS.name).nullish(),
+        prenom: str(LIMITS.name).nullish(),
+        created_at: str(40).nullish(),
+      }),
+      { error: "Suggestions requises." },
+    )
+    .min(1, "Suggestions requises."),
+};
 
-router.post("/", auth, requirePermission("suggestion:create", "suggestion"), maxLength({ titre: 255, contenu: 5000 }), async (req, res) => {
+router.post("/", auth, requirePermission("suggestion:create", "suggestion"), validate({ body: createBody }), async (req, res) => {
   const { titre, contenu, anonyme } = req.body;
-  if (!titre?.trim() || !contenu?.trim())
-    return res.status(400).json({ error: "Titre et contenu requis." });
 
   try {
     const { rows } = await db.query(
       `INSERT INTO suggestions (student_id, anonymous_author, titre, contenu, anonyme)
        VALUES ($1, $2, $3, $4, $5) RETURNING ${SUGGESTION_FIELDS}`,
-      anonyme === true
-        ? [null, encrypt(req.user.id), encrypt(titre.trim()), encrypt(contenu.trim()), true]
-        : [req.user.id, null, encrypt(titre.trim()), encrypt(contenu.trim()), false],
+      anonyme
+        ? [null, encrypt(req.user.id), encrypt(titre), encrypt(contenu), true]
+        : [req.user.id, null, encrypt(titre), encrypt(contenu), false],
     );
     res.status(201).json(open(rows[0]));
   } catch (err) {
@@ -56,11 +85,9 @@ router.post("/", auth, requirePermission("suggestion:create", "suggestion"), max
   }
 });
 
-router.get("/", auth, requirePermission("suggestion:read", "suggestion"), async (req, res) => {
+router.get("/", auth, requirePermission("suggestion:read", "suggestion"), validate({ query: page }), async (req, res) => {
   try {
-    const { limit = 50, offset = 0 } = req.query;
-    const pageLimit = Math.min(parseInt(limit) || 50, 200);
-    const pageOffset = Math.max(parseInt(offset) || 0, 0);
+    const { limit: pageLimit, offset: pageOffset } = req.query;
 
     const [dataResult, countResult] = await Promise.all([
       db.query(
@@ -84,15 +111,8 @@ router.get("/", auth, requirePermission("suggestion:read", "suggestion"), async 
   }
 });
 
-router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"), maxLength({ justification: 2000 }), async (req, res) => {
+router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"), validate({ body: reviewBody }), async (req, res) => {
   const { statut, justification } = req.body;
-  const validStatuts = ["recu", "accepte", "a_discuter", "refuse"];
-  if (!validStatuts.includes(statut))
-    return res.status(400).json({ error: "Statut invalide." });
-  if (statut === "refuse" && !justification?.trim())
-    return res
-      .status(400)
-      .json({ error: "Justification requise pour un refus." });
 
   try {
     const { rows } = await db.query(
@@ -110,9 +130,8 @@ router.patch("/:id", auth, requirePermission("suggestion:review", "suggestion"),
 });
 
 // Abuse only: a developer can reveal an anonymous author, with a reason and never without a trace.
-router.post("/:id/author", auth, requirePermission("suggestion:author", "suggestion"), maxLength({ reason: 500 }), async (req, res) => {
-  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
-  if (!reason) return res.status(400).json({ error: "Motif requis." });
+router.post("/:id/author", auth, requirePermission("suggestion:author", "suggestion"), validate({ body: { reason: text(500, "Motif requis.") } }), async (req, res) => {
+  const { reason } = req.body;
 
   try {
     const { rows } = await db.query(
@@ -208,10 +227,8 @@ router.post("/confirm", auth, requirePermission("suggestion:confirm", "suggestio
   }
 });
 
-router.post("/report", auth, requirePermission("suggestion:report", "suggestion"), async (req, res) => {
+router.post("/report", auth, requirePermission("suggestion:report", "suggestion"), validate({ body: reportBody }), async (req, res) => {
   const { suggestions } = req.body;
-  if (!Array.isArray(suggestions) || suggestions.length === 0)
-    return res.status(400).json({ error: "Suggestions requises." });
 
   try {
     const { generateSuggestionReport } = require("../services/suggestionPdf");

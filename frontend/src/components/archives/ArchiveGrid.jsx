@@ -29,6 +29,7 @@ import {
 import api from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
 import { can } from "../../../../shared/permissions";
+import { LIMITS } from "../../../../shared/limits";
 
 const GOLD = "223,164,8";
 const NAVY_RGB = "0,25,72";
@@ -256,8 +257,8 @@ const ArchiveGrid = forwardRef(function ArchiveGrid(_props, ref) {
                 <p className="text-red-500 text-xs font-medium">{addError}</p>
               </div>
             )}
-            <input className="input-field" placeholder="Intitulé du support *" value={addForm.label} onChange={(e) => { setAdd("label", e.target.value); setAddError(""); }} required />
-            <input className="input-field" placeholder="URL (https://...) *" value={addForm.url} onChange={(e) => { setAdd("url", e.target.value); setAddError(""); }} required />
+            <input className="input-field" placeholder="Intitulé du support *" maxLength={LIMITS.supportLabel} value={addForm.label} onChange={(e) => { setAdd("label", e.target.value); setAddError(""); }} required />
+            <input className="input-field" placeholder="URL (https://...) *" maxLength={LIMITS.supportUrl} value={addForm.url} onChange={(e) => { setAdd("url", e.target.value); setAddError(""); }} required />
             <button type="submit" disabled={saving} className="btn-primary w-full justify-center disabled:opacity-60">
               {saving ? <FontAwesomeIcon icon={faCircleNotch} className="animate-spin" /> : "Ajouter le support"}
             </button>

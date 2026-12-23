@@ -14,6 +14,7 @@ import Sidebar from "../components/layout/Sidebar";
 import jsPDF from "jspdf";
 import { getSocket } from "../socket";
 import { HEI_BLUE_LOGO } from "../assets/logos";
+import { LIMITS } from "../../../shared/limits";
 
 const COLUMNS = [
   {
@@ -730,6 +731,7 @@ export default function BDEPage() {
             <textarea
               className="input-field resize-none h-32 mb-4"
               placeholder="Expliquez la raison du refus..."
+              maxLength={LIMITS.justification}
               value={justModal.justification}
               onChange={(e) =>
                 setJustModal((p) => ({ ...p, justification: e.target.value }))
