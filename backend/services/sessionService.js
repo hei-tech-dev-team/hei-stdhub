@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const db = require("../db");
 const { encrypt, decrypt } = require("./crypto");
+const { twoFactorColumn } = require("./twoFactor");
 const {
   REFRESH_TOKEN_TTL_DAYS,
   REFRESH_REUSE_GRACE_SECONDS,
@@ -65,6 +66,7 @@ const buildUser = (row) => ({
   avatar: row.avatar || null,
   token_version: row.token_version,
   must_change_password: Boolean(row.must_change_password),
+  two_factor: Boolean(row.two_factor),
 });
 
 const publicUser = (user) => ({
@@ -77,6 +79,7 @@ const publicUser = (user) => ({
   role: user.role,
   ues: user.ues || [],
   avatar: user.avatar || null,
+  two_factor: Boolean(user.two_factor),
 });
 
 const createSession = async ({ user, req, client = db, io }) => {
@@ -146,7 +149,7 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
               s.revoked_at,
               u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
               COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
-              u.token_version, u.must_change_password
+              u.token_version, u.must_change_password, ${twoFactorColumn("u")}
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.refresh_token = $1 OR s.previous_refresh_token = $1
@@ -400,7 +403,7 @@ const verifySession = async (sid, userId) => {
             s.expires_at,
             u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
             COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
-            u.token_version, u.must_change_password
+            u.token_version, u.must_change_password, ${twoFactorColumn("u")}
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.id = $1 AND s.user_id = $2

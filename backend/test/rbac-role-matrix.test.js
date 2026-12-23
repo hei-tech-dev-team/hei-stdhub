@@ -8,6 +8,7 @@ const { collectRoutes } = require("./helpers/appRoutes");
 const { can } = require("../../shared/permissions");
 const { insertUser } = require("../db/seed.dev");
 const { decrypt, emailLookup } = require("../services/crypto");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
@@ -165,9 +166,7 @@ describe("RBAC — route × role authorization matrix", function () {
     }
 
     for (const fixture of FIXTURES) {
-      const res = await request(app)
-        .post("/api/auth/login")
-        .send({ ref: fixture.ref, password: PASSWORD });
+      const res = await loginAs(fixture.ref, PASSWORD);
       if (res.status !== 200 || !res.body.token) {
         throw new Error(
           `RBAC matrix: login failed for ${fixture.ref} (${res.status}): ${JSON.stringify(res.body)}`,

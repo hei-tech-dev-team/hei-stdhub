@@ -1,11 +1,12 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
 const login = async (ref) => {
-  const res = await request(app).post("/api/auth/login").send({ ref, password: "password" });
+  const res = await loginAs(ref);
   return res.body.token || "";
 };
 

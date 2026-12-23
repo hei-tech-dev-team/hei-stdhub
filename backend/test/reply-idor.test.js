@@ -3,13 +3,12 @@ const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
 const { encrypt } = require("../services/crypto");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
 const login = async (ref) => {
-  const res = await request(app)
-    .post("/api/auth/login")
-    .send({ ref, password: "password" });
+  const res = await loginAs(ref);
   return res.body.token || "";
 };
 

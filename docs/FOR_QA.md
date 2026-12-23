@@ -173,11 +173,12 @@ describe("MY FEATURE", () => {
 
 ### Authentication for protected routes
 ```js
+// Admins and developers need a second factor (#181): loginAs sets it up.
+const { loginAs } = require("./helpers/login");
+
 let adminToken;
 before(async () => {
-  const res = await request(app)
-    .post("/api/auth/login")
-    .send({ ref: "ADMIN001", password: "password" });
+  const res = await loginAs("ADMIN001");
   adminToken = res.body.token;
 });
 

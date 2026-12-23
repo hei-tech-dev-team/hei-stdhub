@@ -112,6 +112,7 @@ assign that role; only a `developer` can.
 | Logout | Revokes the current session (`logout`). | Cleared. | `session:revoked` then disconnection. |
 | Global logout | Revokes all sessions (`logout_all`) and increments `token_version`. | Cleared. | `session:revoked` then disconnection of all sockets. |
 | Password change | Revokes the other sessions (`password_change`), increments `token_version`, creates a new session for the current device. | New cookie. | Disconnection without an event, so the current tab can reconnect. |
+| Second factor turned on or moved | Revokes all sessions (`2fa_enabled`), increments `token_version`, creates a new session for the current device. | New cookie. | Disconnection without an event. |
 | Password reset | Revokes all sessions (`password_reset`) and increments `token_version`. | Cleared. | `session:revoked` then disconnection. |
 | Role / email change | Revokes all of the target's sessions (`role_change`, `email_change`). | Cleared on next refresh. | `session:revoked` then disconnection. |
 | Account deletion | Sessions are deleted by cascade. | Cleared on next refresh. | Disconnection. |
@@ -120,6 +121,24 @@ assign that role; only a `developer` can.
 
 A session has an **absolute lifetime of 30 days**: rotation does not extend
 `expires_at`. A user must therefore log in again at least once every 30 days.
+
+### Second factor (#181)
+
+Codes from an authenticator app (RFC 6238: SHA-1, 6 digits, 30 seconds), in
+`backend/services/twoFactor.js`. A `user_two_factor` row means it is on.
+
+- **Login**: a right password returns a `challenge`, a signed token valid for
+  5 minutes. Its audience differs from access tokens, so it opens nothing else.
+- **Each code works once** (`last_step`), one step of clock drift allowed.
+- **10 recovery codes**, each usable once in place of an app code.
+- **5 wrong codes** per account lock the second step for 15 minutes.
+- **Required for admins and developers**: until it is on, `can()`
+  (`shared/permissions.js`) treats them as students, on routes and sockets.
+  Refused requests answer 403 with `code: "TWO_FACTOR_REQUIRED"`.
+- A password reset does not turn it off.
+
+In tests, sign in with `loginAs(ref)` from `backend/test/helpers/login.js`.
+Locally, turn it on once for `ADMIN001` and `DEV001` after loading the seed.
 
 ### Why a 15-second grace window
 
@@ -132,7 +151,12 @@ a simple race between tabs would revoke the session.
 
 | Method | Path | Authentication | CSRF | Description |
 |--------|------|----------------|------|-------------|
-| `POST` | `/api/auth/login` | No | No | Creates a session, returns `token`, `expires_in`, `csrf_token`, `user`. |
+| `POST` | `/api/auth/login` | No | No | Creates a session, returns `token`, `expires_in`, `csrf_token`, `user`. With a second factor: no session, returns `two_factor_required` and `challenge`. |
+| `POST` | `/api/auth/2fa/verify` | Challenge | No | `{ challenge, code }`: finishes the login, same answer as a login. |
+| `POST` | `/api/auth/2fa/setup` | Bearer | No | `{ password, code? }`: returns `secret`, `otpauth_url` and a signed `setup` token; saves nothing. `code` is needed when it is already on. |
+| `POST` | `/api/auth/2fa/enable` | Bearer | No | `{ setup, code }`: turns it on, returns `recovery_codes` and a new session. |
+| `POST` | `/api/auth/2fa/recovery-codes` | Bearer | No | `{ code }`: replaces the 10 recovery codes. |
+| `POST` | `/api/auth/2fa/disable` | Bearer | No | `{ code }`: turns it off. Refused to admins and developers. |
 | `POST` | `/api/auth/register` | Invitation or admin | No | Creates the account and a session. |
 | `POST` | `/api/auth/refresh` | `hei_refresh` cookie | Yes | Rotates the refresh token and returns a new access token. |
 | `POST` | `/api/auth/logout` | Cookie + CSRF | Yes | Revokes the current session. |
@@ -163,7 +187,7 @@ Defined in `backend/db/schema.sql`. Column names never say how a value is stored
 | `token_version` | Version expected at creation time. |
 | `user_agent`, `ip` | Context shown in the session list, encrypted with `DATA_KEY`. |
 | `created_at`, `last_used_at`, `expires_at` | Lifecycle. |
-| `revoked_at`, `revoked_reason` | Revocation and cause (`reuse`, `logout`, `logout_all`, `password_change`, `password_reset`, `role_change`, `email_change`, `expired`, `version`, `limit`). |
+| `revoked_at`, `revoked_reason` | Revocation and cause (`reuse`, `logout`, `logout_all`, `password_change`, `password_reset`, `role_change`, `email_change`, `expired`, `version`, `limit`, `2fa_enabled`, `2fa_reset`). |
 
 Indexes: `(user_id) WHERE revoked_at IS NULL`, `expires_at`, `revoked_at`,
 `previous_refresh_token`.

@@ -2,6 +2,7 @@ const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
 const { SEED_IDS, UNKNOWN_ID } = require("./helpers/ids");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
@@ -18,9 +19,7 @@ const itWithToken = (desc, fn) => {
 before(async () => {
   agent = request.agent(app);
   try {
-    const res = await agent
-      .post("/api/auth/login")
-      .send({ ref: "ADMIN001", password: "password" });
+    const res = await loginAs("ADMIN001");
     adminToken = res.body.token;
   } catch {
     adminToken = "";
@@ -158,7 +157,7 @@ describe("AUTH — Extended edge cases", () => {
   it("POST /auth/login with extra fields succeeds or errors gracefully", async () => {
     const res = await agent
       .post("/api/auth/login")
-      .send({ ref: "ADMIN001", password: "password", extraField: "hack" });
+      .send({ ref: "STD25001", password: "password", extraField: "hack" });
     expect([200, 500]).to.include(res.status);
     if (res.status === 200) expect(res.body).to.have.property("token");
   });
