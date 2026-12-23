@@ -1,20 +1,23 @@
 const PREF_KEY = "hei_shake_report";
 const PERMISSION_KEY = "hei_shake_permission";
 const CHANGE_EVENT = "hei:shake-change";
+let memoryPreference = null;
 
 export function isShakeEnabled() {
   try {
     return localStorage.getItem(PREF_KEY) !== "0";
   } catch {
-    return true;
+    return memoryPreference !== false;
   }
 }
 
 export function setShakeEnabled(enabled) {
   try {
     localStorage.setItem(PREF_KEY, enabled ? "1" : "0");
+    memoryPreference = null;
   } catch {
-    // Preference still applies for this page via the change event.
+    // Keep the in-memory fallback when storage is unavailable.
+    memoryPreference = enabled;
   }
   if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGE_EVENT));
 }
@@ -43,7 +46,7 @@ export async function requestMotionPermission() {
       try {
         localStorage.setItem(PERMISSION_KEY, "granted");
       } catch {
-        // Permission is valid for this page even without persistent storage.
+        // Ignore unavailable storage after the user granted the prompt.
       }
       window.dispatchEvent(new Event(CHANGE_EVENT));
       return true;

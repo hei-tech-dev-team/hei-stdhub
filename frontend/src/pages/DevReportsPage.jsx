@@ -291,19 +291,19 @@ export default function DevReportsPage() {
                       <div className="card p-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <label className="text-xs font-medium text-navy/70">
                           Statut
-                          <select className="input-field mt-1" value={report.status} disabled={busy} onChange={(e) => patch({ status: e.target.value })}>
+                          <select aria-label="Statut" className="input-field mt-1" value={report.status} disabled={busy} onChange={(e) => patch({ status: e.target.value })}>
                             {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                           </select>
                         </label>
                         <label className="text-xs font-medium text-navy/70">
                           Priorité
-                          <select className="input-field mt-1" value={report.priority} disabled={busy} onChange={(e) => patch({ priority: e.target.value })}>
+                          <select aria-label="Priorité" className="input-field mt-1" value={report.priority} disabled={busy} onChange={(e) => patch({ priority: e.target.value })}>
                             {PRIORITY_OPTIONS.map((item) => <option key={item.value} value={item.value} disabled={report.category === "security" && !["high", "urgent"].includes(item.value)}>{item.label}</option>)}
                           </select>
                         </label>
                         <label className="text-xs font-medium text-navy/70">
                           Assigné à
-                          <select className="input-field mt-1" value={report.assignee_id || ""} disabled={busy} onChange={(e) => patch({ assignee_id: e.target.value || null })}>
+                          <select aria-label="Assigné" className="input-field mt-1" value={report.assignee_id || ""} disabled={busy} onChange={(e) => patch({ assignee_id: e.target.value || null })}>
                             <option value="">Non assigné</option>
                             {assignees.map((dev) => <option key={dev.id} value={dev.id}>{dev.pseudo || dev.ref}</option>)}
                           </select>
