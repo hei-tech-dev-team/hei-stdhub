@@ -2,6 +2,7 @@ import axios from "axios";
 import { getAccessToken } from "./tokenStore";
 import { refreshAccessToken, clearAuth } from "./session";
 import { requestStepUp } from "./stepUp";
+import { recordLastErrorId } from "../utils/lastError";
 
 const getApiBaseUrl = () => {
   const configuredUrl = import.meta.env.VITE_API_URL || "http://localhost:3001";
@@ -62,6 +63,7 @@ api.interceptors.response.use(
   async (err) => {
     const config = err.config;
     const status = err.response?.status;
+    if (status >= 400) recordLastErrorId(err.response?.headers);
     const isNetwordError = !err.response && err.code !== "ERR_NETWORK";
 
     const canRetry =
