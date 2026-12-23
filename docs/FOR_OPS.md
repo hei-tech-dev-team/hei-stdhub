@@ -60,6 +60,8 @@ session model.
 | `CLOUDINARY_CLOUD_NAME` | No | — | Cloudinary cloud name |
 | `CLOUDINARY_API_KEY` | No | — | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | No | — | Cloudinary API secret |
+| `NEON_API_KEY` | No | — | Neon key limited to the production project; enables the daily quota alert (see [Neon quota](#neon-quota)) |
+| `NEON_PROJECT_ID` | No | — | Neon project the alert watches |
 | `DB_POOL_MAX` | No | `25` | Max PostgreSQL connections in pool |
 | `DB_IDLE_TIMEOUT` | No | `30000` | Close idle connections after ms |
 | `DB_CONNECT_TIMEOUT` | No | `5000` | Connection timeout in ms |
@@ -236,8 +238,45 @@ Update the URL there if the Render service changes.
 | Health check | `GET /api/health` | Must return 200 |
 | Response time | APM / logs | < 1s |
 | Database connections | `pg` pool | < 80% of max |
+| Neon quota | Daily check, notifies the admins (see [Neon quota](#neon-quota)) | < 80% of compute and transfer |
 | Disk space | `uploads/` directory | < 80% full |
 | SSL cert expiry | Monitor | > 30 days |
+
+### Neon quota
+
+Neon Free gives each project 100 CU-hours of compute and 5 GB of transfer a
+month. Past either one the database **stops until the next period**: no data is
+lost, but every request that needs it fails (SQLSTATE `53000`). An always-on
+0.25 CU compute would reach the limit in about 17 days.
+
+**Alert.** Every day at 9:00 (server time) the API reads the usage and notifies
+every admin from 80%. Neon sends no such alert on the Free plan. To enable it,
+create a key limited to the project (Neon Console → Organization settings → API
+keys → Project-scoped) and set `NEON_API_KEY` and `NEON_PROJECT_ID` on Render.
+This key can change the database: keep it on Render only, never in GitHub. The
+check needs the API to be awake at that time.
+
+**Close to the limit:** find what keeps the compute awake or transfers a lot,
+with `neon inspect db calls` and `neon inspect db outliers`.
+
+**Limit reached.** Either:
+1. Neon Console → Billing → Change plan → **Launch**: the database is back at
+   once. Launch is billed on usage and needs a card. Going back to Free
+   afterwards resets the allowance.
+2. Wait for the next period (date in Neon Console → Billing).
+
+`pg_dump` fails too while the database is stopped: back up before the limit.
+
+### Neon branches for PRs
+
+`.github/workflows/neon-pr.yml` creates a database branch for each PR run, loads
+`schema.sql` and the test accounts, runs the login and session tests through the
+pooler, then deletes the branch (it also expires by itself after one hour). It
+uses the separate `hei-stdhub-ci` project, which holds no production data:
+
+- `NEON_CI_PROJECT_ID` (repository variable) and `NEON_CI_API_KEY` (repository
+  secret, limited to that project).
+- PRs from forks and Dependabot have no access to the secret and skip the job.
 
 ### Key Metrics
 - **Login failures**: Check `401` rate on `/api/auth/login`
