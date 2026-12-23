@@ -215,7 +215,8 @@ function can(user, action, resource, context = {}) {
   if (typeof action !== "string") return false;
   if (typeof resource !== "string") return false;
 
-  const role = user.role;
+  // Without their second factor, admins and developers act as students (#181).
+  const role = needsTwoFactor(user) ? "student" : user.role;
   if (typeof role !== "string") return false;
   if (!KNOWN_ROLES.includes(role)) return false;
 
@@ -306,6 +307,11 @@ function canModerateCommentOnOwnPost(user, action, resource, context) {
   return false;
 }
 
+/** True for an account that must turn on its second factor to use its role (#181). */
+function needsTwoFactor(user) {
+  return user?.two_factor === false && (user.role === "admin" || user.role === "developer");
+}
+
 // Internal helpers.
 
 function roleRank(roleName) {
@@ -327,4 +333,4 @@ function hasOwnershipContext(context) {
 // Export (dual CommonJS / ES Module compatible)
 // ---------------------------------------------------------------------------
 
-module.exports = { can, canOwn, canModerateCommentOnOwnPost, ROLE_RANK };
+module.exports = { can, canOwn, canModerateCommentOnOwnPost, needsTwoFactor, ROLE_RANK };

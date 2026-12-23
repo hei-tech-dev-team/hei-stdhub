@@ -24,7 +24,7 @@ function sharedPermissionsPlugin() {
         // only have to re-export them (keep in sync with shared/permissions.js).
         code:
           `const module = { exports: {} }; ${code}\n` +
-          "export { can, canOwn, canModerateCommentOnOwnPost, ROLE_RANK };\n" +
+          "export { can, canOwn, canModerateCommentOnOwnPost, needsTwoFactor, ROLE_RANK };\n" +
           "export default module.exports;\n",
         map: null,
       };

@@ -2,6 +2,7 @@ const { expect } = require("chai");
 const { generateSuggestionReport } = require("../services/suggestionPdf");
 const request = require("supertest");
 const app = require("../server");
+const { loginAs } = require("./helpers/login");
 
 const makeSuggestions = () => [
   {
@@ -137,9 +138,7 @@ describe("SUGGESTION PDF — POST /api/suggestions/report endpoint", () => {
   before(async function () {
     agent = request.agent(app);
     try {
-      const res = await agent
-        .post("/api/auth/login")
-        .send({ ref: "ADMIN001", password: "password" });
+      const res = await loginAs("ADMIN001");
       bdeToken = res.body.token;
     } catch (e) {
       console.warn("DB not available, skipping endpoint tests");

@@ -8,7 +8,7 @@
  * (`res.status(403).json({ error: "forbidden" })`).
  */
 
-const { can, canOwn, canModerateCommentOnOwnPost } = require("../../shared/permissions");
+const { can, canOwn, canModerateCommentOnOwnPost, needsTwoFactor } = require("../../shared/permissions");
 
 /**
  * Express middleware factory.
@@ -82,6 +82,11 @@ function requirePermission(action, resource, getContext, options = {}) {
     }
 
     if (allowed) return next();
+    if (needsTwoFactor(req.user))
+      return res.status(403).json({
+        error: "Activez la double authentification pour utiliser vos droits.",
+        code: "TWO_FACTOR_REQUIRED",
+      });
     return res.status(403).json({ error: "forbidden" });
   }
 

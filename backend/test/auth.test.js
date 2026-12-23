@@ -1,6 +1,7 @@
 const chai = require("chai");
 const request = require("supertest");
 const app = require("../server");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
@@ -20,9 +21,7 @@ const itWithToken = (desc, fn) => {
 before(async () => {
   agent = request.agent(app);
   try {
-    const res = await agent
-      .post("/api/auth/login")
-      .send({ ref: "ADMIN001", password: "password" });
+    const res = await loginAs("ADMIN001");
     adminToken = res.body.token || "";
   } catch {
     adminToken = "";
@@ -369,9 +368,7 @@ describe("AUTH — POST /login unifié", () => {
 
   seeds.forEach(({ ref, role }) => {
     it(`logs in ${ref} (${role}) → 200 avec access.role`, async () => {
-      const res = await agent
-        .post("/api/auth/login")
-        .send({ ref, password: "password" });
+      const res = await loginAs(ref);
       expect(res.status).to.equal(200);
       expect(res.body).to.have.property("token");
       expect(res.body).to.have.property("access");
@@ -380,16 +377,14 @@ describe("AUTH — POST /login unifié", () => {
   });
 
   it("normalizes ref (trim + uppercase)", async () => {
-    const res = await agent
-      .post("/api/auth/login")
-      .send({ ref: "  admin001  ", password: "password" });
+    const res = await loginAs("  admin001  ");
     expect(res.status).to.equal(200);
     expect(res.body.user).to.have.property("ref", "ADMIN001");
   });
 
   it("signs in with the email or the pseudo as well as the ref (#182)", async () => {
     for (const ref of ["stdhub.admin@gmail.com", "admin", "ADMIN"]) {
-      const res = await agent.post("/api/auth/login").send({ ref, password: "password" });
+      const res = await loginAs(ref);
       expect(res.status, ref).to.equal(200);
       expect(res.body.user).to.have.property("ref", "ADMIN001");
     }
@@ -397,7 +392,7 @@ describe("AUTH — POST /login unifié", () => {
 
   it("answers an unknown identifier with the generic 401", async () => {
     for (const ref of ["TOTO", "nobody@example.com"]) {
-      const res = await agent.post("/api/auth/login").send({ ref, password: "password" });
+      const res = await loginAs(ref);
       expect(res.status, ref).to.equal(401);
       expect(res.body.error).to.equal("Identifiant ou mot de passe incorrect.");
     }

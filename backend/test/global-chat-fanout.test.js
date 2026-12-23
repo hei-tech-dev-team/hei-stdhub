@@ -4,6 +4,7 @@ const app = require("../server");
 const db = require("../db");
 const { insertUser } = require("../db/seed.dev");
 const { purgeOldNotifications } = require("../services/messagePurgeJob");
+const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
 
@@ -11,7 +12,7 @@ const { expect } = chai;
 const PASSWORD_HASH = "$2b$10$gjbcSWvJAI698s1zi3ZVxOrvjzbkaAqZIK8jEkDSf6ixszON.EWji";
 
 const login = async (ref) => {
-  const res = await request(app).post("/api/auth/login").send({ ref, password: "password" });
+  const res = await loginAs(ref);
   return res.body.token || "";
 };
 

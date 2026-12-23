@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import api from "../api/axios";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
+import TwoFactorCard from "../components/profile/TwoFactorCard";
 import { subscribeToPush, unsubscribeFromPush, isSubscribedToPush } from "../push";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -430,6 +431,8 @@ export default function ProfilePage() {
                   </button>
                 </form>
               </div>
+
+              <TwoFactorCard />
 
               {/* Notifications */}
               <div

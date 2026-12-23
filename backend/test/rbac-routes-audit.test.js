@@ -16,6 +16,7 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/health",
   "GET /api/push/vapid-key",
   "POST /api/auth/login",
+  "POST /api/auth/2fa/verify",
   "POST /api/auth/register",
   "POST /api/auth/verify-invite",
   "POST /api/auth/forgot-password",
