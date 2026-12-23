@@ -2,7 +2,8 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const maxLength = require("../middleware/maxLength");
+const { validate, text } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 
 const { uuidParams } = require("../services/ids");
 const router = express.Router();
@@ -11,14 +12,21 @@ uuidParams(router, "id");
 // Support links are rendered as href for every student: https only (#139).
 const isHttpsUrl = (value) => {
   try {
-    return new URL(String(value)).protocol === "https:";
+    return new URL(value).protocol === "https:";
   } catch {
     return false;
   }
 };
 
+const REQUIRED = "UE, label et URL requis.";
+const supportBody = {
+  ue: text(LIMITS.ue, REQUIRED),
+  label: text(LIMITS.supportLabel, REQUIRED),
+  url: text(LIMITS.supportUrl, REQUIRED).refine(isHttpsUrl, "Le lien doit être une URL https."),
+};
+
 // Get support links for a specific UE
-router.get("/:ue", auth, requirePermission("support:read", "support"), async (req, res) => {
+router.get("/:ue", auth, requirePermission("support:read", "support"), validate({ params: { ue: text(LIMITS.ue) } }), async (req, res) => {
   try {
     const { rows } = await db.query(
       `SELECT s.*, u.pseudo AS author_pseudo
@@ -33,12 +41,8 @@ router.get("/:ue", auth, requirePermission("support:read", "support"), async (re
 });
 
 // Teachers and admins can add support links
-router.post("/", auth, requirePermission("support:create", "support"), maxLength({ label: 255, url: 500 }), async (req, res) => {
+router.post("/", auth, requirePermission("support:create", "support"), validate({ body: supportBody }), async (req, res) => {
   const { ue, label, url } = req.body;
-  if (!ue || !label || !url)
-    return res.status(400).json({ error: "UE, label et URL requis." });
-  if (!isHttpsUrl(url))
-    return res.status(400).json({ error: "Le lien doit être une URL https." });
 
   try {
     const { rows } = await db.query(

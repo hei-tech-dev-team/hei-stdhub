@@ -3,6 +3,8 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const { validate, z, str, text, email, count, page } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 const { logAdminAction } = require("../services/auditLog");
 const { emailLookup, codeLookup, encrypt, openRow, openRows, USER_FIELDS } = require("../services/crypto");
 const { uuidParams } = require("../services/ids");
@@ -15,6 +17,22 @@ const {
 const router = express.Router();
 
 uuidParams(router, "id");
+
+const ROLES = ["student", "teacher", "admin", "bde", "developer"];
+const role = z.enum(ROLES, { error: "Rôle invalide." });
+const invitationBody = {
+  role: z.enum(["student", "teacher"], { error: "Rôle invalide." }),
+  max_uses: count(1, 10000, 1),
+};
+// "student,bde" filters on both roles.
+const usersQuery = {
+  ...page,
+  q: str(LIMITS.email).trim().optional(),
+  role: str(100)
+    .optional()
+    .transform((v) => (v || "").split(",").map((r) => r.trim()).filter(Boolean))
+    .pipe(z.array(role)),
+};
 
 const invitationLimiter = limiter({
       name: "invitations",
@@ -88,11 +106,9 @@ router.get("/next-pseudo", auth, requirePermission("user:list", "user"), async (
       }
 });
 
-router.get("/users", auth, requirePermission("user:list", "user"), async (req, res) => {
+router.get("/users", auth, requirePermission("user:list", "user"), validate({ query: usersQuery }), async (req, res) => {
       try {
-            const { q, role, limit = 50, offset = 0 } = req.query;
-            const pageLimit = Math.min(parseInt(limit) || 50, 200);
-            const pageOffset = Math.max(parseInt(offset) || 0, 0);
+            const { q, role: roles, limit: pageLimit, offset: pageOffset } = req.query;
 
             let countQuery = "SELECT COUNT(*) FROM users WHERE 1=1";
             let query = `
@@ -108,20 +124,11 @@ router.get("/users", auth, requirePermission("user:list", "user"), async (req, r
                   countQuery += filter;
                   query += filter;
             }
-            if (role) {
-                  const roles = role
-                        .split(",")
-                        .map((r) => r.trim())
-                        .filter(Boolean);
-                  if (roles.length > 0) {
-                        const placeholders = roles.map((r) => {
-                              params.push(r);
-                              return `$${params.length}`;
-                        });
-                        const filter = ` AND role IN (${placeholders.join(",")})`;
-                        countQuery += filter;
-                        query += filter;
-                  }
+            if (roles.length > 0) {
+                  params.push(roles);
+                  const filter = ` AND role = ANY($${params.length}::user_role[])`;
+                  countQuery += filter;
+                  query += filter;
             }
             query += " ORDER BY ref ASC";
             params.push(pageLimit);
@@ -144,11 +151,8 @@ router.get("/users", auth, requirePermission("user:list", "user"), async (req, r
       }
 });
 
-router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), async (req, res) => {
+router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), validate({ body: { role } }), async (req, res) => {
       const { role } = req.body;
-      const validRoles = ["student", "teacher", "admin", "bde", "developer"];
-      if (!validRoles.includes(role))
-            return res.status(400).json({ error: "Rôle invalide." });
       if (req.params.id === req.user.id)
             return res.status(403).json({ error: "Impossible de modifier votre propre rôle." });
       // Granting developer needs a second developer's approval (#131), which
@@ -204,10 +208,8 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       }
 });
 
-router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"), async (req, res) => {
-      const { email } = req.body;
-      if (!email || !email.includes("@"))
-            return res.status(400).json({ error: "Email invalide." });
+router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"), validate({ body: { email: email("Email invalide.") } }), async (req, res) => {
+      const { email: newEmail } = req.body;
       try {
             const target = await loadManageableTarget(req, res);
             if (!target) return;
@@ -215,7 +217,6 @@ router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"),
             let updated;
             try {
                   await client.query("BEGIN");
-                  const newEmail = email.trim().toLowerCase();
                   const { rows } = await client.query(
                         `UPDATE users SET email=$1, email_lookup=$2 WHERE id=$3
                          RETURNING id, ref, email`,
@@ -332,14 +333,11 @@ const generateInviteCode = (role) => {
       return `${prefixes[role]}-${random}`;
 };
 
-router.post("/invitations", auth, requirePermission("user:inviteCreate", "user"), invitationLimiter, async (req, res) => {
-      const { role, max_uses } = req.body;
-      if (!["student", "teacher"].includes(role))
-            return res.status(400).json({ error: "Rôle invalide." });
+router.post("/invitations", auth, requirePermission("user:inviteCreate", "user"), validate({ body: invitationBody }), invitationLimiter, async (req, res) => {
+      const { role, max_uses: uses } = req.body;
 
       const code = generateInviteCode(role);
       const expires_at = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-      const uses = Math.max(parseInt(max_uses) || 1, 1);
 
       try {
             const { rows } = await db.query(
@@ -359,12 +357,8 @@ router.post("/invitations", auth, requirePermission("user:inviteCreate", "user")
       }
 });
 
-router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate", "user"), invitationLimiter, async (req, res) => {
-  const { role, count, max_uses } = req.body;
-  if (!["student", "teacher"].includes(role))
-    return res.status(400).json({ error: "Rôle invalide." });
-  const qty = Math.min(Math.max(parseInt(count) || 1, 1), 1000);
-  const uses = Math.max(parseInt(max_uses) || 1, 1);
+router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate", "user"), validate({ body: { ...invitationBody, count: count(1, 1000, 1) } }), invitationLimiter, async (req, res) => {
+  const { role, count: qty, max_uses: uses } = req.body;
 
   const expires_at = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
@@ -414,11 +408,9 @@ router.post("/invitations/bulk", auth, requirePermission("user:inviteBulkCreate"
   }
 });
 
-router.get("/invitations", auth, requirePermission("user:list", "user"), async (req, res) => {
+router.get("/invitations", auth, requirePermission("user:list", "user"), validate({ query: page }), async (req, res) => {
       try {
-            const { limit = 50, offset = 0 } = req.query;
-            const pageLimit = Math.min(parseInt(limit) || 50, 200);
-            const pageOffset = Math.max(parseInt(offset) || 0, 0);
+            const { limit: pageLimit, offset: pageOffset } = req.query;
 
             const [dataResult, countResult] = await Promise.all([
                   db.query(
@@ -452,12 +444,8 @@ router.delete("/invitations/:id", auth, requirePermission("user:delete", "user")
       }
 });
 
-router.patch("/users/:id/ues", auth, requirePermission("user:ueAssign", "user"), async (req, res) => {
+router.patch("/users/:id/ues", auth, requirePermission("user:ueAssign", "user"), validate({ body: { ues: z.array(text(LIMITS.ue), { error: "Le champ UEs doit être un tableau." }).max(100) } }), async (req, res) => {
       const { ues } = req.body;
-
-      if (!Array.isArray(ues)) {
-            return res.status(400).json({ error: "Le champ UEs doit être un tableau." });
-      }
 
       try {
             const { rows } = await db.query(

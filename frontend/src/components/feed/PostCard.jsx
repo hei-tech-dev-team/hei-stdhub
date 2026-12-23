@@ -6,6 +6,7 @@ import ReactionBar from "./ReactionBar";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEllipsisV, faEdit, faTrash, faBullhorn, faSpinner } from "@fortawesome/free-solid-svg-icons";
 import { can } from "../../../../shared/permissions";
+import { LIMITS } from "../../../../shared/limits";
 
 export default function PostCard({ post, currentUser, onUpdate, onDelete, onReactionChange }) {
     const [showMenu, setShowMenu] = useState(false);
@@ -135,6 +136,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                                     {post.type === "announcement" && (
                                         <input
                                             type="text"
+                                            maxLength={LIMITS.postTitle}
                                             value={editTitle}
                                             onChange={(e) => setEditTitle(e.target.value)}
                                             className="input-field font-medium text-navy"
@@ -142,6 +144,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                                     )}
                                     <textarea
                                         rows={3}
+                                        maxLength={LIMITS.postContent}
                                         value={editContent}
                                         onChange={(e) => setEditContent(e.target.value)}
                                         className="input-field resize-none leading-relaxed"

@@ -4,6 +4,7 @@ import AuthorAvatar from "../ui/AuthorAvatar";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faPaperclip, faPaperPlane, faTimes, faSpinner, faBullhorn } from "@fortawesome/free-solid-svg-icons";
 import { can } from "../../../../shared/permissions";
+import { LIMITS } from "../../../../shared/limits";
 
 const MAX_FILES = 5;
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -153,6 +154,7 @@ export default function PostComposer({ user, onPostCreated }) {
                             <input
                                 type="text"
                                 placeholder="Titre de l'annonce..."
+                                maxLength={LIMITS.postTitle}
                                 value={title}
                                 onChange={(e) => setTitle(e.target.value)}
                                 className="w-full px-4 py-2.5 rounded-xl bg-surface border border-gray-200 font-bold text-sm text-navy mb-3 focus:outline-none focus:ring-2 focus:ring-gold/50 transition-all"
@@ -162,6 +164,7 @@ export default function PostComposer({ user, onPostCreated }) {
                         <textarea
                             rows={3}
                             placeholder="Quoi de neuf ?"
+                            maxLength={LIMITS.postContent}
                             value={content}
                             onChange={(e) => setContent(e.target.value)}
                             className="w-full p-4 rounded-xl bg-surface border border-gray-200 text-sm text-navy placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-gold/50 transition-all resize-none"

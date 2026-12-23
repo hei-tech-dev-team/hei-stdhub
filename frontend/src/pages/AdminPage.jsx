@@ -30,6 +30,7 @@ import { getSocket } from "../socket";
 import Sidebar from "../components/layout/Sidebar";
 import { expandRoleFilter } from "../utils/roleFilter";
 import { TeacherUeModal } from "../components/modal/TeacherUeModal";
+import { LIMITS } from "../../../shared/limits";
 
 const ROLE_CONFIG = {
   student: { label: "Étudiant", icon: faUserGraduate, color: "bg-cyan-100 text-cyan-700 border-cyan-200" },
@@ -570,6 +571,7 @@ export default function AdminPage() {
                                   <div className="flex items-center gap-1">
                                     <input
                                       type="email"
+                                      maxLength={LIMITS.email}
                                       value={editEmailValue}
                                       onChange={(e) => setEditEmailValue(e.target.value)}
                                       className="input-field text-xs py-1 px-2 w-40"
@@ -683,6 +685,7 @@ export default function AdminPage() {
                             <div className="flex items-center gap-1">
                               <input
                                 type="email"
+                                maxLength={LIMITS.email}
                                 value={editEmailValue}
                                 onChange={(e) => setEditEmailValue(e.target.value)}
                                 className="input-field text-xs py-1 px-2 flex-1"
@@ -819,11 +822,11 @@ export default function AdminPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="auth-label">Prénom</label>
-                    <input className="input-field" placeholder="Jean" value={newStudent.prenom} onChange={(e) => setNewStudent((prev) => ({ ...prev, prenom: e.target.value }))} required />
+                    <input className="input-field" placeholder="Jean" maxLength={LIMITS.name} value={newStudent.prenom} onChange={(e) => setNewStudent((prev) => ({ ...prev, prenom: e.target.value }))} required />
                   </div>
                   <div>
                     <label className="auth-label">Nom</label>
-                    <input className="input-field" placeholder="Rakoto" value={newStudent.nom} onChange={(e) => setNewStudent((prev) => ({ ...prev, nom: e.target.value }))} required />
+                    <input className="input-field" placeholder="Rakoto" maxLength={LIMITS.name} value={newStudent.nom} onChange={(e) => setNewStudent((prev) => ({ ...prev, nom: e.target.value }))} required />
                   </div>
                 </div>
 
@@ -835,7 +838,7 @@ export default function AdminPage() {
 
                 <div>
                   <label className="auth-label">Email HEI</label>
-                  <input type="email" className="input-field" placeholder="hei.prenom.nom@gmail.com" value={newStudent.email} onChange={(e) => { setNewStudent((prev) => ({ ...prev, email: e.target.value })); if (emailError) setEmailError(""); }} required />
+                  <input type="email" className="input-field" placeholder="hei.prenom.nom@gmail.com" maxLength={LIMITS.email} value={newStudent.email} onChange={(e) => { setNewStudent((prev) => ({ ...prev, email: e.target.value })); if (emailError) setEmailError(""); }} required />
                   {emailError && <p className="text-xs text-red-500 mt-1 font-medium">{emailError}</p>}
                   <p className="text-xs text-gray-400 mt-1">Format obligatoire : <strong>hei.prenom.nom@gmail.com</strong></p>
                 </div>
@@ -968,6 +971,7 @@ export default function AdminPage() {
                     <input
                       className="input-field uppercase"
                       placeholder="ex: PROG1, WEB2..."
+                      maxLength={LIMITS.ue}
                       value={newUeCode}
                       onChange={(e) => setNewUeCode(e.target.value)}
                       required

@@ -5,6 +5,8 @@ const auth = require("../middleware/auth");
 const storage = require("../services/storage");
 const { sendPushToAll } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
+const { validate, z, str, text, uuid, count } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 const { isUuid: isValidId, uuidParams } = require("../services/ids");
 const router = express.Router();
 uuidParams(router, "id");
@@ -19,8 +21,9 @@ const postLimiter = limiter({
 });
 
 const ALLOWED_REACTIONS = ["like", "haha", "dislike", "sad"];
-const MAX_TITLE = 150;
-const MAX_CONTENT = 5000;
+const reactionKind = z.enum(ALLOWED_REACTIONS, {
+    error: `Réaction invalide. Valeurs acceptées : ${ALLOWED_REACTIONS.join(", ")}`,
+});
 
 const escapeLike = (s) => s.replace(/[\\%_]/g, "\\$&");
 
@@ -105,13 +108,33 @@ const postOwnershipContext = async (req) => {
     return post ? { ownerId: post.author_id, userId: req.user.id } : {};
 };
 
-router.get("/", auth, requirePermission("post:read", "post"), async (req, res) => {
+const postType = z.enum(["post", "announcement"]);
+const TITLE_REQUIRED = "Titre requis pour une annonce";
+// A malformed cursor or type is ignored: the feed then starts from the top.
+const feedQuery = {
+    limit: count(1, 50, 10),
+    cursor_created_at: z.string().regex(/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/).refine((v) => !isNaN(Date.parse(v))).optional().catch(undefined),
+    cursor_id: uuid().optional().catch(undefined),
+    type: postType.optional().catch(undefined),
+    q: str(LIMITS.search).trim().optional(),
+};
+const createBody = z
+    .object({
+        content: text(LIMITS.postContent, "Contenu requis"),
+        title: str(LIMITS.postTitle).trim().nullish(),
+        type: postType.catch("post"),
+    })
+    .refine((b) => b.type !== "announcement" || b.title, TITLE_REQUIRED);
+const editBody = z
+    .object({
+        content: text(LIMITS.postContent, "Le contenu ne peut pas être vide").nullish(),
+        title: str(LIMITS.postTitle).trim().nullish(),
+    })
+    .refine((b) => b.content != null || b.title != null, "Aucun champ à modifier fourni");
+
+router.get("/", auth, requirePermission("post:read", "post"), validate({ query: feedQuery }), async (req, res) => {
     try {
-        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 50);
-        const rawCursorDate = req.query.cursor_created_at;
-        const cursorId = isValidId(req.query.cursor_id) ? req.query.cursor_id : null;
-        const type = req.query.type;
-        const q = String(req.query.q || "").trim().slice(0, 100);
+        const { limit, cursor_created_at: cursorDate, cursor_id: cursorId, type, q } = req.query;
 
         const queryParams = [req.user.id, limit + 1];
         const addParam = (value) => {
@@ -120,7 +143,7 @@ router.get("/", auth, requirePermission("post:read", "post"), async (req, res) =
         };
         const conditions = ["p.deleted_at IS NULL"];
 
-        if (type === "post" || type === "announcement") {
+        if (type) {
             conditions.push(`p.type = ${addParam(type)}::post_type`);
         }
 
@@ -131,8 +154,8 @@ router.get("/", auth, requirePermission("post:read", "post"), async (req, res) =
             );
         }
 
-        if (rawCursorDate && !isNaN(Date.parse(rawCursorDate)) && cursorId) {
-            const dateParam = addParam(rawCursorDate);
+        if (cursorDate && cursorId) {
+            const dateParam = addParam(cursorDate);
             const idParam = addParam(cursorId);
             conditions.push(`(p.created_at, p.id) < (${dateParam}::timestamptz, ${idParam}::uuid)`);
         }
@@ -185,23 +208,9 @@ const requireAnnouncement = requirePermission("post:create:announcement", "post"
 });
 
 // POST /posts - create post or announcement
-router.post("/", auth, postLimiter, storage.many("files"), requirePermission("post:create", "post"), requireAnnouncement, async (req, res) => {
-    const content = req.body.content?.trim();
-    const title = req.body.title?.trim() || null;
-    const type = req.body.type === "announcement" ? "announcement" : "post";
-
-    if (!content) {
-        return res.status(400).json({ error: "Contenu requis" });
-    }
-    if (content.length > MAX_CONTENT) {
-        return res.status(400).json({ error: `Contenu trop long (${MAX_CONTENT} caractères max)` });
-    }
-    if (title && title.length > MAX_TITLE) {
-        return res.status(400).json({ error: `Titre trop long (${MAX_TITLE} caractères max)` });
-    }
-    if (type === "announcement" && !title) {
-        return res.status(400).json({ error: "Titre requis pour une annonce" });
-    }
+router.post("/", auth, postLimiter, storage.many("files"), requirePermission("post:create", "post"), requireAnnouncement, validate({ body: createBody }), async (req, res) => {
+    const { content, type } = req.body;
+    const title = req.body.title || null;
 
     let savedFiles = [];
     let client;
@@ -304,25 +313,11 @@ router.post("/", auth, postLimiter, storage.many("files"), requirePermission("po
 router.patch("/:id", 
     auth, 
     requirePermission("post:edit", "post", postOwnershipContext),
+    validate({ body: editBody }),
     async (req, res) => {
     const { id } = req.params;
-    if (!isValidId(id)) return res.status(400).json({ error: "ID invalide" });
 
-    const content = req.body.content?.trim();
-    const title = req.body.title?.trim();
-
-    if (content === undefined && title === undefined) {
-        return res.status(400).json({ error: "Aucun champ à modifier fourni" });
-    }
-    if (content === "") {
-        return res.status(400).json({ error: "Le contenu ne peut pas être vide" });
-    }
-    if (content !== undefined && content.length > MAX_CONTENT) {
-        return res.status(400).json({ error: `Contenu trop long (${MAX_CONTENT} caractères max)` });
-    }
-    if (title !== undefined && title.length > MAX_TITLE) {
-        return res.status(400).json({ error: `Titre trop long (${MAX_TITLE} caractères max)` });
-    }
+    const { content, title } = req.body;
 
     try {
         const check = await db.query(
@@ -342,7 +337,7 @@ router.patch("/:id",
                  content = COALESCE($2, content),
                  updated_at = CURRENT_TIMESTAMP
              WHERE id = $3 AND deleted_at IS NULL`,
-            [title !== undefined ? title : null, content !== undefined ? content : null, id]
+            [title ?? null, content ?? null, id]
         );
 
         const updated = await fetchPost(id, req.user.id);
@@ -360,7 +355,6 @@ router.delete("/:id",
     requirePermission("post:delete", "post", postOwnershipContext),
     async (req, res) => {
     const { id } = req.params;
-    if (!isValidId(id)) return res.status(400).json({ error: "ID invalide" });
 
     try {
         const check = await db.query(
@@ -385,16 +379,10 @@ router.delete("/:id",
 });
 
 // PUT /posts/:id/reaction - add/update reaction
-router.put("/:id/reaction", auth, requirePermission("post:reaction", "post"), async (req, res) => {
+router.put("/:id/reaction", auth, requirePermission("post:reaction", "post"), validate({ body: { kind: reactionKind } }), async (req, res) => {
     const { id } = req.params;
     const { kind } = req.body;
-    if (!isValidId(id)) return res.status(400).json({ error: "ID invalide" });
 
-    if (!kind || !ALLOWED_REACTIONS.includes(kind)) {
-        return res.status(400).json({
-            error: `Réaction invalide. Valeurs acceptées : ${ALLOWED_REACTIONS.join(", ")}`
-        });
-    }
     try {
         const postCheck = await db.query(
             "SELECT id FROM posts WHERE id = $1 AND deleted_at IS NULL",
@@ -425,7 +413,6 @@ router.put("/:id/reaction", auth, requirePermission("post:reaction", "post"), as
 // DELETE /posts/:id/reaction - remove reaction
 router.delete("/:id/reaction", auth, requirePermission("post:reaction", "post"), async (req, res) => {
     const { id } = req.params;
-    if (!isValidId(id)) return res.status(400).json({ error: "ID invalide" });
 
     try {
         const deleteResult = await db.query(

@@ -15,6 +15,7 @@ import {
     faStream,
     faPlus,
 } from "@fortawesome/free-solid-svg-icons";
+import { LIMITS } from "../../../shared/limits";
 
 export default function FeedPage() {
     const { user } = useAuth();
@@ -136,6 +137,7 @@ export default function FeedPage() {
                             <input
                                 type="text"
                                 placeholder="Rechercher..."
+                                maxLength={LIMITS.search}
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="w-48 lg:w-64 bg-[#F6F7F8] border border-transparent rounded-xl pl-8 pr-3 py-2 text-xs text-navy placeholder:text-gray-400 focus:outline-none focus:bg-white focus:border-gold/50 focus:ring-1 focus:ring-gold/20 transition-all"

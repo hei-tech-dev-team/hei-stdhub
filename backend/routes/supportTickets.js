@@ -2,7 +2,8 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const maxLength = require("../middleware/maxLength");
+const { validate, z, str, text, page } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 const { sendPushToUser } = require("../services/notificationService");
 const { encrypt, openRow, openRows } = require("../services/crypto");
 
@@ -14,11 +15,17 @@ const { uuidParams } = require("../services/ids");
 const router = express.Router();
 uuidParams(router, "id");
 
+const REQUIRED = "Titre et description requis.";
+const createBody = {
+  title: text(LIMITS.title, REQUIRED),
+  description: text(LIMITS.description, REQUIRED),
+  page: str(255).nullish(),
+};
+const status = z.enum(["open", "in_progress", "resolved", "closed"], { error: "Statut invalide." });
+
 // POST / — create a support ticket (any authenticated user)
-router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"), maxLength({ title: 255, description: 5000, page: 255 }), async (req, res) => {
+router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"), validate({ body: createBody }), async (req, res) => {
   const { title, description, page } = req.body;
-  if (!title?.trim() || !description?.trim())
-    return res.status(400).json({ error: "Titre et description requis." });
 
   try {
     const { rows } = await db.query(
@@ -26,8 +33,8 @@ router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"
        VALUES ($1, $2, $3, $4) RETURNING *`,
       [
         req.user.id,
-        encrypt(title.trim()),
-        encrypt(description.trim()),
+        encrypt(title),
+        encrypt(description),
         page || null,
       ],
     );
@@ -40,7 +47,7 @@ router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"
     for (const dev of devUsers) {
       sendPushToUser(dev.id, {
         title: "Nouvelle réclamation client",
-        body: `${title.trim()}`,
+        body: title,
         tag: `support-ticket-${rows[0].id}`,
         url: "/admin",
         type: "support_ticket",
@@ -62,11 +69,9 @@ router.post("/", auth, requirePermission("supportTicket:create", "supportTicket"
 });
 
 // GET / — list tickets (developer + admin only)
-router.get("/", auth, requirePermission("supportTicket:read", "supportTicket"), async (req, res) => {
+router.get("/", auth, requirePermission("supportTicket:read", "supportTicket"), validate({ query: { ...page, status: status.optional() } }), async (req, res) => {
   try {
-    const { status, limit = 50, offset = 0 } = req.query;
-    const pageLimit = Math.min(parseInt(limit) || 50, 200);
-    const pageOffset = Math.max(parseInt(offset) || 0, 0);
+    const { status, limit: pageLimit, offset: pageOffset } = req.query;
     let whereClause = "WHERE 1=1";
     const params = [];
     if (status) {
@@ -127,10 +132,8 @@ router.get("/:id", auth, requirePermission("supportTicket:read", "supportTicket"
 });
 
 // PATCH /:id — update ticket status (developer + admin only)
-router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTicket"), async (req, res) => {
+router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTicket"), validate({ body: { status } }), async (req, res) => {
   const { status } = req.body;
-  if (!["open", "in_progress", "resolved", "closed"].includes(status))
-    return res.status(400).json({ error: "Statut invalide." });
   try {
     const { rows } = await db.query(
       `UPDATE support_tickets SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *`,
@@ -160,10 +163,8 @@ router.patch("/:id", auth, requirePermission("supportTicket:update", "supportTic
 });
 
 // POST /:id/respond — add a response to a ticket (developer + admin only)
-router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "supportTicket"), maxLength({ response: 5000 }), async (req, res) => {
+router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "supportTicket"), validate({ body: { response: text(LIMITS.description, "Réponse requise.") } }), async (req, res) => {
   const { response } = req.body;
-  if (!response?.trim())
-    return res.status(400).json({ error: "Réponse requise." });
   try {
     const { rows: ticketRows } = await db.query(
       "SELECT id, reporter_id, title FROM support_tickets WHERE id = $1",
@@ -176,7 +177,7 @@ router.post("/:id/respond", auth, requirePermission("supportTicket:respond", "su
     const { rows } = await db.query(
       `INSERT INTO support_ticket_responses (ticket_id, user_id, response)
        VALUES ($1, $2, $3) RETURNING *`,
-      [req.params.id, req.user.id, encrypt(response.trim())],
+      [req.params.id, req.user.id, encrypt(response)],
     );
     openRow(rows[0], RESPONSE_FIELDS);
     res.status(201).json(rows[0]);

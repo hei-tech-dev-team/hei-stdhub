@@ -18,6 +18,7 @@ import {
   ArrowRight,
   CheckCircle,
 } from "lucide-react";
+import { LIMITS } from "../../../shared/limits";
 
 const ALL_UES = [
   "WEB1",
@@ -215,6 +216,7 @@ export default function RegisterPage() {
             <input
               className="input-field pl-10 tracking-widest uppercase"
               placeholder="EX: AB12CD34"
+              maxLength={LIMITS.inviteCode}
               value={form.inviteCode}
               onChange={(e) => {
                 set("inviteCode", e.target.value.toUpperCase());
@@ -263,6 +265,7 @@ export default function RegisterPage() {
               <input
                 className="input-field pl-9"
                 placeholder="Rakoto"
+                maxLength={LIMITS.name}
                 value={form.nom}
                 onChange={(e) => {
                   set("nom", e.target.value);
@@ -274,6 +277,7 @@ export default function RegisterPage() {
               <input
                 className="input-field pl-9"
                 placeholder="Jean"
+                maxLength={LIMITS.name}
                 value={form.prenom}
                 onChange={(e) => {
                   set("prenom", e.target.value);
@@ -290,6 +294,7 @@ export default function RegisterPage() {
               placeholder={
                 form.role === "student" ? "hei.jean@gmail.com" : "dr.nom@hei.mg"
               }
+              maxLength={LIMITS.email}
               value={form.email}
               onChange={(e) => {
                 set("email", e.target.value);
@@ -303,6 +308,7 @@ export default function RegisterPage() {
               <input
                 className="input-field pl-9"
                 placeholder={form.role === "student" ? "STD25001" : "PROF001"}
+                maxLength={LIMITS.ref}
                 value={form.ref}
                 onChange={(e) => {
                   set("ref", e.target.value);
@@ -314,6 +320,7 @@ export default function RegisterPage() {
               <input
                 className="input-field pl-9"
                 placeholder="MonPseudo"
+                maxLength={LIMITS.pseudo}
                 value={form.pseudo}
                 onChange={(e) => {
                   set("pseudo", e.target.value);
@@ -363,6 +370,7 @@ export default function RegisterPage() {
                 type={showPwd ? "text" : "password"}
                 className="input-field pl-9 pr-9"
                 placeholder="••••••••"
+                maxLength={LIMITS.password}
                 value={form.password}
                 onChange={(e) => {
                   set("password", e.target.value);
@@ -384,6 +392,7 @@ export default function RegisterPage() {
                 type={showConfirm ? "text" : "password"}
                 className="input-field pl-9 pr-9"
                 placeholder="••••••••"
+                maxLength={LIMITS.password}
                 value={form.confirmPassword}
                 onChange={(e) => {
                   set("confirmPassword", e.target.value);

@@ -10,6 +10,7 @@ const { warnOrExitOnLeakedSecrets } = require("./services/leakedSecrets");
 const { limiter } = require("./services/rateLimit");
 const { verifyAccessToken } = require("./services/tokenAuth");
 const { can } = require("../shared/permissions");
+const { LIMITS } = require("../shared/limits");
 const webpush = require("web-push");
 const clientIp = require("./middleware/clientIp");
 
@@ -190,7 +191,6 @@ const onlineUsers = new Map();
 const MAX_ONLINE_USERS = parseInt(process.env.MAX_ONLINE_USERS || "5000", 10);
 
 const BDE_STATUSES = new Set(["recu", "accepte", "a_discuter", "refuse"]);
-const MAX_JUSTIFICATION_LENGTH = 1000;
 const toId = (value) => (isUuid(value) ? value : null);
 
 // Per-socket flood protection: at most SOCKET_RATE_MAX events per window.
@@ -330,7 +330,7 @@ io.on("connection", (socket) => {
     const statut = payload?.statut;
     const justification =
       typeof payload?.justification === "string"
-        ? payload.justification.slice(0, MAX_JUSTIFICATION_LENGTH)
+        ? payload.justification.slice(0, LIMITS.justification)
         : null;
     if (!canBde("bde:kanban:update") || !id || !BDE_STATUSES.has(statut)) return;
     socket.to("bde").emit("bde:update", { id, statut, justification });

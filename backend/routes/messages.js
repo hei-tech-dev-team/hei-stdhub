@@ -7,9 +7,10 @@ const auth = require("../middleware/auth");
 const storage = require("../services/storage");
 const { sendPushToUser } = require("../services/notificationService");
 const requirePermission = require("../middleware/requirePermission");
-const maxLength = require("../middleware/maxLength");
+const { validate, z, str, text, uuid, count } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 const { encrypt, decrypt, openRow, openRows } = require("../services/crypto");
-const { isUuid, uuidParams } = require("../services/ids");
+const { uuidParams } = require("../services/ids");
 
 // Encrypted columns of a message row (content and the quoted reply).
 const MESSAGE_FIELDS = ["content", "reply_to_content"];
@@ -115,10 +116,22 @@ const REACTIONS_SUBQUERY = `
   ) AS reactions
 `;
 
+const search = str(LIMITS.search).trim().optional();
+const before = uuid().optional();
+const messageBody = z
+  .object({
+    // Kept as typed: only a blank message is refused.
+    content: str(LIMITS.message, "Message vide.").refine((v) => v.trim(), "Message vide."),
+    is_global: z.boolean().default(false),
+    receiver_id: uuid().nullish(),
+    reply_to_id: uuid().nullish(),
+  })
+  .refine((b) => b.is_global || b.receiver_id, "Destinataire requis.");
+
 // Search users by ref or pseudo
-router.get("/search", auth, requirePermission("user:read", "user"), async (req, res) => {
+router.get("/search", auth, requirePermission("user:read", "user"), validate({ query: { q: search } }), async (req, res) => {
   const { q } = req.query;
-  if (!q?.trim()) return res.json([]);
+  if (!q) return res.json([]);
   try {
     const { rows } = await db.query(
       `SELECT id, ref, pseudo, role, avatar
@@ -136,17 +149,16 @@ router.get("/search", auth, requirePermission("user:read", "user"), async (req, 
 });
 
 // List contacts with optional search filter and pagination
-router.get("/contacts", auth, requirePermission("user:read", "user"), async (req, res) => {
+router.get("/contacts", auth, requirePermission("user:read", "user"), validate({ query: { q: search, limit: count(1, 500, 200), offset: count(0, Number.MAX_SAFE_INTEGER, 0) } }), async (req, res) => {
   try {
-    const { q, limit = 200, offset = 0 } = req.query;
+    const { q, limit, offset } = req.query;
     const params = [req.user.id];
     let whereClause = "WHERE id != $1";
-    if (q?.trim()) {
-      params.push(`%${q.trim()}%`);
+    if (q) {
+      params.push(`%${q}%`);
       whereClause += ` AND (pseudo ILIKE $${params.length} OR ref ILIKE $${params.length})`;
     }
-    params.push(parseInt(limit) || 200);
-    params.push(parseInt(offset) || 0);
+    params.push(limit, offset);
     const { rows } = await db.query(
       `SELECT id, ref, pseudo, role, avatar
        FROM users
@@ -168,11 +180,9 @@ router.get("/contacts", auth, requirePermission("user:read", "user"), async (req
 });
 
 // Get global chat messages (paginated, last 200 by default, supports before cursor)
-router.get("/global", auth, requirePermission("message:read", "message"), async (req, res) => {
+router.get("/global", auth, requirePermission("message:read", "message"), validate({ query: { before, limit: count(1, 500, 200) } }), async (req, res) => {
   try {
-    const { before, limit = 200 } = req.query;
-    if (before && !isUuid(before)) return res.status(400).json({ error: "Curseur invalide." });
-    const msgLimit = Math.min(parseInt(limit) || 200, 500);
+    const { before, limit: msgLimit } = req.query;
     let query, params;
 
     if (before) {
@@ -220,11 +230,9 @@ router.get("/global", auth, requirePermission("message:read", "message"), async 
 });
 
 // Get private messages between the caller and another user (paginated)
-router.get("/private/:userId", auth, requirePermission("message:read", "message"), async (req, res) => {
+router.get("/private/:userId", auth, requirePermission("message:read", "message"), validate({ query: { before, limit: count(1, 500, 100) } }), async (req, res) => {
   try {
-    const { before, limit = 100 } = req.query;
-    if (before && !isUuid(before)) return res.status(400).json({ error: "Curseur invalide." });
-    const msgLimit = Math.min(parseInt(limit) || 100, 500);
+    const { before, limit: msgLimit } = req.query;
     let query, params;
 
     if (before) {
@@ -290,16 +298,10 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
 });
 
 // Send a message (global or private)
-router.post("/", auth, requirePermission("message:send", "message"), maxLength({ content: 2000 }), globalMessageLimiter, privateMessageLimiter, async (req, res) => {
-  const { receiver_id, is_global, reply_to_id = null } = req.body;
-  const content = typeof req.body.content === "string" ? req.body.content : "";
-  if (!content.trim()) return res.status(400).json({ error: "Message vide." });
+router.post("/", auth, requirePermission("message:send", "message"), validate({ body: messageBody }), globalMessageLimiter, privateMessageLimiter, async (req, res) => {
+  const { content, receiver_id, is_global, reply_to_id } = req.body;
   if (hasUntrustedAttachment(content))
     return res.status(400).json({ error: "Pièce jointe invalide." });
-  if (!is_global && !receiver_id)
-    return res.status(400).json({ error: "Destinataire requis." });
-  if ((!is_global && !isUuid(receiver_id)) || (reply_to_id && !isUuid(reply_to_id)))
-    return res.status(400).json({ error: "Identifiant invalide." });
 
   try {
     // A reply may only reference a message the sender is allowed to see:
@@ -322,7 +324,7 @@ router.post("/", auth, requirePermission("message:send", "message"), maxLength({
                     OR (rm.sender_id = $4 AND rm.receiver_id = $3))
              )
            )`,
-        [reply_to_id, !!is_global, req.user.id, receiver_id ?? null],
+        [reply_to_id, is_global, req.user.id, receiver_id ?? null],
       );
       if (replyRows.length) {
         replyId = reply_to_id;
@@ -338,7 +340,7 @@ router.post("/", auth, requirePermission("message:send", "message"), maxLength({
     const { rows } = await db.query(
       `INSERT INTO messages (sender_id, receiver_id, content, is_global, reply_to_id)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-      [req.user.id, is_global ? null : receiver_id, encrypt(content), !!is_global, replyId],
+      [req.user.id, is_global ? null : receiver_id, encrypt(content), is_global, replyId],
     );
 
     const msg = { ...rows[0], content };
@@ -394,11 +396,8 @@ router.post("/", auth, requirePermission("message:send", "message"), maxLength({
 });
 
 // Mark messages as seen in batch
-router.patch("/seen", auth, requirePermission("message:seen", "message"), async (req, res) => {
+router.patch("/seen", auth, requirePermission("message:seen", "message"), validate({ body: { ids: z.array(uuid(), { error: "IDs requis." }).min(1, "IDs requis.") } }), async (req, res) => {
   const { ids } = req.body;
-  if (!Array.isArray(ids) || ids.length === 0)
-    return res.status(400).json({ error: "IDs requis." });
-  if (!ids.every(isUuid)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     const { rows } = await db.query(
       `UPDATE messages SET seen=TRUE, seen_at=NOW()
@@ -496,10 +495,8 @@ router.get("/unread", auth, requirePermission("message:unread", "message"), asyn
 });
 
 // Mark global chat as read up to a given message id
-router.post("/global/read", auth, requirePermission("message:read", "message"), async (req, res) => {
+router.post("/global/read", auth, requirePermission("message:read", "message"), validate({ body: { messageId: uuid("messageId requis.") } }), async (req, res) => {
   const { messageId } = req.body;
-  if (!messageId) return res.status(400).json({ error: "messageId requis." });
-  if (!isUuid(messageId)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     await db.query(
       `INSERT INTO global_chat_read (user_id, last_read_msg_id, updated_at)
@@ -523,12 +520,10 @@ const emitToConversation = (io, msg, event, payload) => {
 };
 
 // add reaction to a message (toggle)
-router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), maxLength({ emoji: 10 }), async (req, res) => {
+router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
   const messageId = req.params.id;
   const { emoji } = req.body;
   const userId = req.user.id;
-
-  if (!emoji?.trim()) return res.status(400).json({ error: "emoji requis." });
 
   try {
     const { rows: visible } = await db.query(
@@ -632,10 +627,8 @@ router.get("/favorites", auth, requirePermission("message:favorites", "message")
   }
 });
 
-router.post("/favorites", auth, requirePermission("message:favorites", "message"), async (req, res) => {
+router.post("/favorites", auth, requirePermission("message:favorites", "message"), validate({ body: { contact_id: uuid("contact_id requis.") } }), async (req, res) => {
   const { contact_id } = req.body;
-  if (!contact_id) return res.status(400).json({ error: "contact_id requis." });
-  if (!isUuid(contact_id)) return res.status(400).json({ error: "Identifiant invalide." });
   try {
     const { rows } = await db.query(
       `INSERT INTO chat_favorites (user_id, contact_id) VALUES ($1, $2)
