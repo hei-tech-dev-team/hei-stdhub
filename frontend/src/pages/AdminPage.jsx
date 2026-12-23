@@ -336,8 +336,8 @@ export default function AdminPage() {
       setUsers((prev) => prev.filter((u) => u.id !== userId));
       api.get("/admin/stats").then(({ data }) => setStats(data)).catch(console.error);
       showToast(`${ref} supprimé`);
-    } catch (_err) {
-      showToast("Erreur lors de la suppression", "error");
+    } catch (err) {
+      showToast(err.response?.data?.error || "Erreur lors de la suppression", "error");
     }
   };
 

@@ -67,6 +67,7 @@ const buildUser = (row) => ({
   token_version: row.token_version,
   must_change_password: Boolean(row.must_change_password),
   two_factor: Boolean(row.two_factor),
+  two_factor_at: row.two_factor_at ?? null,
 });
 
 const publicUser = (user) => ({
@@ -82,7 +83,8 @@ const publicUser = (user) => ({
   two_factor: Boolean(user.two_factor),
 });
 
-const createSession = async ({ user, req, client = db, io }) => {
+// twoFactor: the second factor was just checked (login, enrollment).
+const createSession = async ({ user, req, client = db, io, twoFactor = false }) => {
   const sid = crypto.randomUUID();
   const refreshToken = generateToken();
   const csrfToken = generateToken();
@@ -113,8 +115,9 @@ const createSession = async ({ user, req, client = db, io }) => {
   await client.query(
     `INSERT INTO sessions
        (id, user_id, refresh_token, csrf_token, token_version,
-        user_agent, ip, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ($8 * INTERVAL '1 day'))`,
+        user_agent, ip, expires_at, two_factor_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW() + ($8 * INTERVAL '1 day'),
+             CASE WHEN $9 THEN NOW() END)`,
     [
       sid,
       user.id,
@@ -124,6 +127,7 @@ const createSession = async ({ user, req, client = db, io }) => {
       userAgent,
       ip,
       REFRESH_TOKEN_TTL_DAYS,
+      twoFactor,
     ],
   );
 
@@ -393,6 +397,12 @@ const listSessions = async (userId, currentSid) => {
   }));
 };
 
+/** Records that this session has just proved its second factor (#131). */
+const markTwoFactor = async (sid) => {
+  await db.query("UPDATE sessions SET two_factor_at = NOW() WHERE id = $1", [sid]);
+  cacheDelete(sid);
+};
+
 const verifySession = async (sid, userId) => {
   const cached = cacheGet(sid);
   if (cached && cached.id === userId) return cached;
@@ -401,6 +411,7 @@ const verifySession = async (sid, userId) => {
     `SELECT s.id AS session_id,
             s.token_version AS session_token_version,
             s.expires_at,
+            s.two_factor_at,
             u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
             COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
             u.token_version, u.must_change_password, ${twoFactorColumn("u")}
@@ -435,6 +446,7 @@ const cleanupSessions = async () => {
 };
 
 module.exports = {
+  markTwoFactor,
   hashToken,
   publicUser,
   createSession,

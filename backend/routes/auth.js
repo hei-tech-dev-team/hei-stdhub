@@ -18,6 +18,7 @@ const { sendPushToUser } = require("../services/notificationService");
 const { signAccessToken, verifyAccessToken, signStepToken, verifyStepToken } = require("../services/tokenAuth");
 const {
   createSession,
+  markTwoFactor,
   publicUser,
   rotateSession,
   revokeSessionByRefreshToken,
@@ -90,13 +91,14 @@ const issueSession = async (
   req,
   res,
   user,
-  { status = 200, extra = {}, client } = {},
+  { status = 200, extra = {}, client, twoFactor = false } = {},
 ) => {
   const session = await createSession({
     user,
     req,
     client,
     io: req.app.get("io"),
+    twoFactor,
   });
   res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
   res.set("Cache-Control", "no-store");
@@ -444,6 +446,8 @@ router.post("/login", validate({ body: loginBody }), loginAccountLimiter, async 
 const completeLogin = async (req, res, user) => {
   if (user.first_login) await db.query("UPDATE users SET first_login = FALSE WHERE id = $1", [user.id]);
   return issueSession(req, res, user, {
+    // Reached with a second factor only through /2fa/verify.
+    twoFactor: user.two_factor,
     extra: {
       first_login: user.first_login,
       must_change_password: user.must_change_password,
@@ -581,10 +585,23 @@ router.post("/2fa/enable", auth, requirePermission("user:edit", "user"), validat
     await logAdminAction(req, "auth.2fa.enabled", req.user.id);
     notifyTwoFactor(req.user.id, "Double authentification activée", "Un code sera demandé à chaque connexion.");
     return await issueSession(req, res, { ...req.user, two_factor: true, token_version: tokenVersion }, {
+      twoFactor: true,
       extra: { recovery_codes: codes },
     });
   } catch (err) {
     console.error("ERREUR /auth/2fa/enable:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+// Before a sensitive action (#131): see middleware/requireFreshCode.js.
+router.post("/2fa/step-up", auth, requirePermission("user:edit", "user"), validate({ body: { code: twoFactorCode } }), twoFactorLimiter, async (req, res) => {
+  try {
+    if (!(await checkCode(req, req.user.id, req.body.code))) return res.status(400).json({ error: WRONG_CODE });
+    await markTwoFactor(req.user.sid);
+    res.json({ message: "Identité confirmée." });
+  } catch (err) {
+    console.error("ERREUR /auth/2fa/step-up:", err.message);
     res.status(500).json({ error: "Erreur serveur." });
   }
 });
