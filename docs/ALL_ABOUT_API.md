@@ -56,13 +56,13 @@ This API follows **REST** (Representational State Transfer) conventions:
 Every route handler follows the same pattern:
 
 ```js
-router.METHOD("/path", auth, async (req, res) => {
-  try {
-    // 1. Validate input (check req.body / req.params / req.query)
-    if (!req.body.field) return res.status(400).json({ error: "Message en français." });
+// 1. Validate input: 400 { error } before the handler runs
+const body = { title: text(LIMITS.title, "Titre requis."), user_id: uuid().nullish() };
 
-    // 2. Do the work (DB query, file upload, etc.)
-    const { rows } = await db.query("SQL avec $1", [param]);
+router.METHOD("/path", auth, validate({ body }), async (req, res) => {
+  try {
+    // 2. Do the work (DB query, file upload, etc.) with the checked values
+    const { rows } = await db.query("SQL avec $1", [req.body.title]);
 
     // 3. Return success
     res.status(200).json(rows);
@@ -74,6 +74,16 @@ router.METHOD("/path", auth, async (req, res) => {
   }
 });
 ```
+
+### Validation
+
+`backend/middleware/validate.js` checks `params`, `query` and `body` against zod
+schemas and replaces them with the parsed values: texts are trimmed, unknown
+fields dropped. Ids in the path are checked by `uuidParams` (`services/ids.js`).
+A route that writes without a body schema fails `test/validation.test.js`.
+
+- Text limits live in `shared/limits.js`: the forms use the same values as `maxLength`.
+- An error is always `{ "error": "message en français" }`, whatever the status.
 
 ### Route Parameters
 

@@ -11,6 +11,7 @@ import api from "../api/axios";
 import Navbar from "../components/layout/Navbar";
 import Sidebar from "../components/layout/Sidebar";
 import { useAuth } from "../context/AuthContext";
+import { LIMITS } from "../../../shared/limits";
  
 export default function SuggestionPage() {
   const { user } = useAuth();
@@ -99,6 +100,7 @@ export default function SuggestionPage() {
                       <input
                         className="input-field"
                         placeholder="Résumez votre idée en quelques mots..."
+                        maxLength={LIMITS.title}
                         value={form.titre}
                         onChange={(e) => {
                           set("titre", e.target.value);
@@ -114,6 +116,7 @@ export default function SuggestionPage() {
                       <textarea
                         className="input-field resize-none h-40"
                         placeholder="Décrivez votre suggestion en détail. Quel est le problème ? Quelle est votre solution proposée ?"
+                        maxLength={LIMITS.description}
                         value={form.contenu}
                         onChange={(e) => {
                           set("contenu", e.target.value);

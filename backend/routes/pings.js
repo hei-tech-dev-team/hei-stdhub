@@ -2,16 +2,15 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const { validate, uuid } = require("../middleware/validate");
 
 const { uuidParams } = require("../services/ids");
 const router = express.Router();
 uuidParams(router, "id");
 
 // Send a ping to another user
-router.post("/", auth, requirePermission("ping:send", "ping"), async (req, res) => {
+router.post("/", auth, requirePermission("ping:send", "ping"), validate({ body: { receiver_id: uuid("Destinataire requis.") } }), async (req, res) => {
   const { receiver_id } = req.body;
-  if (!receiver_id)
-    return res.status(400).json({ error: "Destinataire requis." });
   if (receiver_id === req.user.id)
     return res.status(400).json({ error: "Vous ne pouvez pas vous envoyer un ping à vous-même." });
 

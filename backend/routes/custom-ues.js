@@ -2,7 +2,8 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const maxLength = require("../middleware/maxLength");
+const { validate, text } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 
 const { uuidParams } = require("../services/ids");
 const router = express.Router();
@@ -22,10 +23,8 @@ router.get("/", auth, requirePermission("customUe:read", "customUe"), async (req
 });
 
 // POST create a custom UE
-router.post("/", auth, requirePermission("customUe:create", "customUe"), maxLength({ ue: 30 }), async (req, res) => {
+router.post("/", auth, requirePermission("customUe:create", "customUe"), validate({ body: { ue: text(LIMITS.ue, "UE requise.").toUpperCase() } }), async (req, res) => {
   const { ue } = req.body;
-  if (typeof ue !== "string" || !ue.trim())
-    return res.status(400).json({ error: "UE requise." });
 
   try {
     const { rows } = await db.query(
@@ -33,7 +32,7 @@ router.post("/", auth, requirePermission("customUe:create", "customUe"), maxLeng
        VALUES ($1, $2)
        ON CONFLICT (ue) DO NOTHING
        RETURNING *`,
-      [ue.trim().toUpperCase(), req.user.id]
+      [ue, req.user.id]
     );
     if (rows.length === 0)
       return res.status(409).json({ error: "Cette UE existe déjà." });

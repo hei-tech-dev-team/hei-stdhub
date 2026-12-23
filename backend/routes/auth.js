@@ -8,10 +8,8 @@ const db = require("../db");
 const { emailLookup, codeLookup, openRow, USER_FIELDS, sealUser } = require("../services/crypto");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
-const maxLength = require("../middleware/maxLength");
-
-// Identity fields match the users columns; 128 caps the password hashed by bcrypt.
-const IDENTITY_LIMITS = { ref: 20, nom: 100, prenom: 100, email: 150, pseudo: 50, password: 128 };
+const { validate, z, str, text, email } = require("../middleware/validate");
+const { LIMITS } = require("../../shared/limits");
 const { can } = require("../../shared/permissions");
 const storage = require("../services/storage");
 const { sendPasswordResetEmail } = require("../services/mailer");
@@ -121,9 +119,7 @@ const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
 // Members sign in with their school ref, email or pseudo (#182).
 const LOGIN_FIELDS = `id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
               token_version, must_change_password`;
-const findLoginUser = async (identifier) => {
-  const value = String(identifier || "").trim();
-  if (!value) return null;
+const findLoginUser = async (value) => {
   const where = value.includes("@")
     ? ["email_lookup = $1", emailLookup(value)]
     : REF_FORMAT.test(value.toUpperCase())
@@ -143,13 +139,13 @@ const loginAccountLimiter = limiter({
   max: LOGIN_MAX_FAILURES,
   skipSuccessfulRequests: true,
   keyGenerator: async (req) => {
-    req.loginUser = await findLoginUser(req.body?.ref);
+    req.loginUser = await findLoginUser(req.body.ref);
     if (req.loginUser) return `user:${req.loginUser.id}`;
-    return `unknown:${String(req.body?.ref || "").trim().toLowerCase() || clientKey(req)}`;
+    return `unknown:${req.body.ref.toLowerCase()}`;
   },
   handler: async (req, res, next, options) => {
     if (req.rateLimit.used === options.limit + 1)
-      await logAdminAction(req, "auth.login.locked", req.loginUser?.id ?? null, { identifier: String(req.body?.ref || "").slice(0, 150) });
+      await logAdminAction(req, "auth.login.locked", req.loginUser?.id ?? null, { identifier: req.body.ref });
     res.status(options.statusCode).json(options.message);
   },
   message: { error: "Trop de tentatives sur ce compte, réessayez dans 15 minutes." },
@@ -198,12 +194,29 @@ const INVITE_ROLE_LABELS = {
   bde: "BDE",
 };
 
-router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
+const FIELDS_REQUIRED = "Tous les champs sont requis.";
+const newPassword = (error) => str(LIMITS.password, error).min(6, "Minimum 6 caractères.");
+const registerBody = {
+  ref: text(LIMITS.ref, FIELDS_REQUIRED).toUpperCase(),
+  nom: text(LIMITS.name, FIELDS_REQUIRED),
+  prenom: text(LIMITS.name, FIELDS_REQUIRED),
+  email: email(FIELDS_REQUIRED),
+  pseudo: text(LIMITS.pseudo, FIELDS_REQUIRED),
+  // Missing when an admin creates the account: the server generates it.
+  password: newPassword().nullish(),
+  role: str(20).nullish(),
+  inviteCode: str(LIMITS.inviteCode).trim().nullish(),
+  ues: z.array(text(LIMITS.ue)).max(100).nullish(),
+};
+// Recovery forms: any text, so the answer never says whether an address is valid.
+const recoveryEmail = (error) => text(254, error).toLowerCase();
+
+router.post("/register", validate({ body: registerBody }), async (req, res) => {
   const {
-    ref,
+    ref: refUpper,
     nom,
     prenom,
-    email,
+    email: emailLower,
     pseudo,
     password,
     role: bodyRole,
@@ -215,14 +228,11 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
   // Accounts created by an admin get a random one-time password, never one
   // chosen in the client (it used to be a constant shipped in the bundle).
   const adminCreated = !inviteCode && Boolean(adminUser);
-  if (!ref || !nom || !prenom || !email || !pseudo || (!password && !adminCreated))
-    return res.status(400).json({ error: "Tous les champs sont requis." });
+  if (!password && !adminCreated)
+    return res.status(400).json({ error: FIELDS_REQUIRED });
   if (!inviteCode && !adminUser)
     return res.status(400).json({ error: "Code d'invitation requis." });
   const temporaryPassword = adminCreated ? crypto.randomBytes(12).toString("base64url") : null;
-
-  const refUpper = String(ref).trim().toUpperCase();
-  const emailLower = String(email).trim().toLowerCase();
 
   const client = await db.pool.connect();
   try {
@@ -396,18 +406,22 @@ router.post("/register", maxLength(IDENTITY_LIMITS), async (req, res) => {
   }
 });
 
-router.post("/login", maxLength({ ref: 150, password: 128 }), loginAccountLimiter, async (req, res) => {
+const LOGIN_REQUIRED = "Identifiant et mot de passe requis.";
+const loginBody = {
+  ref: text(LIMITS.loginIdentifier, LOGIN_REQUIRED),
+  password: str(LIMITS.password, LOGIN_REQUIRED).min(1, LOGIN_REQUIRED),
+};
+
+router.post("/login", validate({ body: loginBody }), loginAccountLimiter, async (req, res) => {
   const { ref, password } = req.body;
-  if (!ref || !password)
-    return res.status(400).json({ error: "Identifiant et mot de passe requis." });
 
   try {
     await loginDelay(req.rateLimit?.used ?? 0);
     const user = req.loginUser;
     // Same message, status and bcrypt cost whether the account exists or not.
-    const valid = await bcrypt.compare(String(password), user?.password || DUMMY_HASH);
+    const valid = await bcrypt.compare(password, user?.password || DUMMY_HASH);
     if (!user || !valid) {
-      await logAdminAction(req, "auth.login.failed", user?.id ?? null, { identifier: String(ref).slice(0, 150) });
+      await logAdminAction(req, "auth.login.failed", user?.id ?? null, { identifier: ref });
       return res.status(401).json({ error: "Identifiant ou mot de passe incorrect." });
     }
 
@@ -567,12 +581,8 @@ const forgotPasswordLimiter = limiter({
   keyGenerator: clientKey,
 });
 
-router.post("/forgot-password/send-email", forgotPasswordLimiter, async (req, res) => {
-  const email = req.body.email?.trim().toLowerCase();
-  if (!email)
-    return res.status(400).json({ error: "Adresse email requise." });
-  if (email.length > 254)
-    return res.status(400).json({ error: "Adresse email trop longue." });
+router.post("/forgot-password/send-email", validate({ body: { email: recoveryEmail("Adresse email requise.") } }), forgotPasswordLimiter, async (req, res) => {
+  const { email } = req.body;
 
   try {
     const { rows } = await db.query(
@@ -606,11 +616,11 @@ router.post("/forgot-password/send-email", forgotPasswordLimiter, async (req, re
 });
 
 // Public profile by ref
-router.get("/user/:ref", auth, requirePermission("user:read", "user"), async (req, res) => {
+router.get("/user/:ref", auth, requirePermission("user:read", "user"), validate({ params: { ref: text(LIMITS.ref).toUpperCase() } }), async (req, res) => {
   try {
     const { rows } = await db.query(
       "SELECT id, ref, nom, prenom, pseudo, role, avatar FROM users WHERE ref=$1",
-      [req.params.ref.toUpperCase()],
+      [req.params.ref],
     );
     if (!rows.length)
       return res.status(404).json({ error: "Utilisateur introuvable." });
@@ -629,10 +639,8 @@ const generateResetCode = () =>
   }).join("");
 
 // Forgot password — step 1: request a reset code (fake-eye push notification)
-router.post("/forgot-password", forgotPasswordLimiter, async (req, res) => {
-  const email = req.body.email?.trim().toLowerCase();
-  if (!email)
-    return res.status(400).json({ error: "Email requis." });
+router.post("/forgot-password", validate({ body: { email: recoveryEmail("Email requis.") } }), forgotPasswordLimiter, async (req, res) => {
+  const { email } = req.body;
 
   try {
     const { rows } = await db.query(
@@ -686,15 +694,14 @@ const verifyCodeLimiter = limiter({
   message: { error: "Trop de tentatives, merci de réessayer dans 5 minutes." },
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.body.email?.trim().toLowerCase() || clientKey(req),
+  keyGenerator: (req) => req.body.email,
 });
 
-router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimiter, async (req, res) => {
-  const { email, code } = req.body;
-  if (!email || !code)
-    return res.status(400).json({ error: "Email et code requis." });
+const CODE_REQUIRED = "Email et code requis.";
+const verifyCodeBody = { email: recoveryEmail(CODE_REQUIRED), code: text(20, CODE_REQUIRED).toUpperCase() };
 
-  const sanitizedCode = code.trim().toUpperCase();
+router.post("/forgot-password/verify-code", validate({ body: verifyCodeBody }), verifyCodeIpLimiter, verifyCodeLimiter, async (req, res) => {
+  const { email, code } = req.body;
 
   try {
     const { rows: users } = await db.query(
@@ -703,7 +710,7 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
     );
     // Unknown email and wrong code get the same answer (M-02).
     const userId = users[0]?.id ?? null;
-    const codeHash = hashResetToken(sanitizedCode);
+    const codeHash = hashResetToken(code);
 
     const { rows: tokens } = await db.query(
       `SELECT id FROM password_reset_tokens
@@ -735,9 +742,8 @@ router.post("/forgot-password/verify-code", verifyCodeIpLimiter, verifyCodeLimit
   }
 });
 
-router.get("/reset-password/:token", async (req, res) => {
+router.get("/reset-password/:token", validate({ params: { token: str(200) } }), async (req, res) => {
   const { token } = req.params;
-  if (!token) return res.status(400).json({ error: "Token requis." });
 
   try {
     const { rows } = await db.query(
@@ -757,13 +763,11 @@ router.get("/reset-password/:token", async (req, res) => {
   }
 });
 
-router.post("/reset-password", resetPasswordLimiter, maxLength({ token: 200, newPassword: 128 }), async (req, res) => {
-  const { token, newPassword } = req.body;
+const RESET_REQUIRED = "Token et mot de passe requis.";
+const resetBody = { token: text(200, RESET_REQUIRED), newPassword: newPassword(RESET_REQUIRED) };
 
-  if (!token || !newPassword)
-    return res.status(400).json({ error: "Token et mot de passe requis." });
-  if (newPassword.length < 6)
-    return res.status(400).json({ error: "Minimum 6 caractères." });
+router.post("/reset-password", resetPasswordLimiter, validate({ body: resetBody }), async (req, res) => {
+  const { token, newPassword } = req.body;
 
   try {
     const tokenHash = hashResetToken(token);
@@ -841,9 +845,8 @@ router.get("/me", auth, requirePermission("user:read", "user"), async (req, res)
   }
 });
 
-router.post("/verify-invite", async (req, res) => {
+router.post("/verify-invite", validate({ body: { code: text(LIMITS.inviteCode, "Code requis.") } }), async (req, res) => {
   const { code } = req.body;
-  if (!code) return res.status(400).json({ error: "Code requis." });
   try {
     const { rows } = await db.query(
       `SELECT role FROM invitations WHERE code=$1 AND use_count < max_uses AND expires_at > NOW()`,
@@ -857,13 +860,12 @@ router.post("/verify-invite", async (req, res) => {
   }
 });
 
-router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength({ pseudo: 50 }), async (req, res) => {
+router.patch("/profile", auth, requirePermission("user:edit", "user"), validate({ body: { pseudo: text(LIMITS.pseudo, "Pseudo requis.") } }), async (req, res) => {
   const { pseudo } = req.body;
-  if (!pseudo?.trim()) return res.status(400).json({ error: "Pseudo requis." });
   try {
     const existing = await db.query(
       "SELECT id FROM users WHERE pseudo=$1 AND id!=$2",
-      [pseudo.trim(), req.user.id],
+      [pseudo, req.user.id],
     );
     if (existing.rows.length)
       return res.status(409).json({ error: "Pseudo déjà pris." });
@@ -871,7 +873,7 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength
     const { rows } = await db.query(
       `UPDATE users SET pseudo=$1 WHERE id=$2
        RETURNING id, ref, nom, prenom, email, pseudo, role, avatar`,
-      [pseudo.trim(), req.user.id],
+      [pseudo, req.user.id],
     );
     invalidateUserCache(req.user.id);
     res.json(openRow(rows[0], USER_FIELDS));
@@ -880,12 +882,8 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), maxLength
   }
 });
 
-router.patch("/password", auth, requirePermission("user:edit", "user"), maxLength({ current: 128, newPassword: 128 }), async (req, res) => {
+router.patch("/password", auth, requirePermission("user:edit", "user"), validate({ body: { current: str(LIMITS.password, "Champs requis.").min(1, "Champs requis."), newPassword: newPassword("Champs requis.") } }), async (req, res) => {
   const { current, newPassword } = req.body;
-  if (!current || !newPassword)
-    return res.status(400).json({ error: "Champs requis." });
-  if (newPassword.length < 6)
-    return res.status(400).json({ error: "Minimum 6 caractères." });
   try {
     const { rows } = await db.query("SELECT password FROM users WHERE id=$1", [
       req.user.id,
