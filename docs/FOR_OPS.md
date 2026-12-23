@@ -175,9 +175,21 @@ cd frontend
 npm run build
 # Deploy dist/ to Vercel (auto-deploys from git)
 # frontend/vercel.json handles SPA rewrites (except /api/*) and security headers.
-# Its CSP lists the API origin (https://stdhub-zcfb.onrender.com): change it together
-# with VITE_API_URL / API_URL if the API moves.
+# Its CSP lists the API origins (production and preproduction): change them together
+# with VITE_API_URL / API_URL if an API moves.
 ```
+
+**Preproduction** (#192) runs the `dev` branch, with its own data and secrets:
+
+| | Production (`main`) | Preproduction (`dev`) |
+|---|---|---|
+| Site | hei-stdhub.vercel.app | preprod-stdhub-dev.vercel.app |
+| API (Render) | stdhub-zcfb.onrender.com | hei-stdhub-preprod.onrender.com |
+| Neon project | `hei-stdhub` | `hei-stdhub-preprod` |
+
+On Vercel, `API_URL`, `VITE_API_URL` and `AUTH_PROXY_SECRET` have a Preview value for the
+`dev` branch only. **Previews of other branches still use the production API.** Run a new
+migration on `hei-stdhub-preprod` before merging it into `dev`. Fake data only.
 
 Set **Root Directory** to `frontend` in the Vercel project settings. This is
 required for the `api/auth/[...path].js` serverless function to be discovered.
