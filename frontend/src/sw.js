@@ -25,12 +25,11 @@ import { resolveSameOriginNotificationUrl } from "./pwa/notification-url.js";
 const APP_SHELL_CACHE = "hei-app-shell-v1";
 const STATIC_CACHE = "hei-static-v1";
 const IMAGE_CACHE = "hei-images-v1";
-const FONT_CACHE = "hei-fonts-v1";
 const INDEX_URL = new URL("/index.html", self.location.origin).href;
 
-// Caches created by the previous custom service worker. They are not managed
-// by Workbox, so delete them once after the upgrade to reclaim storage.
-const LEGACY_CACHE_NAMES = ["hei-stdhub-v3", "hei-stdhub-static-v3"];
+// Caches no longer used: the previous custom service worker's, and the Google
+// Fonts one (fonts are now precached with the app). Deleted on activation.
+const LEGACY_CACHE_NAMES = ["hei-stdhub-v3", "hei-stdhub-static-v3", "hei-fonts-v1"];
 
 // Minimal inline offline page. It is only used when neither the network nor
 // the precached `index.html` is available (i.e. before the first successful
@@ -158,18 +157,6 @@ registerRoute(
     plugins: [
       new CacheableResponsePlugin({ statuses: [0, 200] }),
       new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 30 * 24 * 60 * 60 }),
-    ],
-  }),
-);
-
-// Fonts are immutable in practice and expensive to refetch on mobile.
-registerRoute(
-  ({ request }) => request.destination === "font",
-  new CacheFirst({
-    cacheName: FONT_CACHE,
-    plugins: [
-      new CacheableResponsePlugin({ statuses: [0, 200] }),
-      new ExpirationPlugin({ maxEntries: 20, maxAgeSeconds: 365 * 24 * 60 * 60 }),
     ],
   }),
 );

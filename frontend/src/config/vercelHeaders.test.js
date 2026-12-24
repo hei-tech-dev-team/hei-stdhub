@@ -17,6 +17,8 @@ describe("Vercel security headers (#141)", () => {
     expect(csp).not.to.match(/script-src[^;]*unsafe/);
     const apis = API_HOSTS.map((host) => `https://${host} wss://${host}`).join(" ");
     expect(directive("connect-src")).to.equal(`connect-src 'self' ${apis} https://res.cloudinary.com`);
+    // The service worker refetches fonts under connect-src, so they must be ours.
+    expect(directive("font-src")).to.equal("font-src 'self'");
     expect(directive("frame-ancestors")).to.equal("frame-ancestors 'none'");
     expect(directive("object-src")).to.equal("object-src 'none'");
   });
