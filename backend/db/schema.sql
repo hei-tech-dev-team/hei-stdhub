@@ -50,14 +50,19 @@ CREATE TABLE users (
   updated_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
   suspended_at         TIMESTAMPTZ  NULL, -- set: cannot log in (#183)
   deactivated_at       TIMESTAMPTZ  NULL, -- set by the member: hidden until they log in again (#183)
+  deletion_at          TIMESTAMPTZ  NULL, -- asked by the member: erased after this date (#183)
+  deleted_at           TIMESTAMPTZ  NULL, -- erased: the row only keeps messages and posts readable
   CONSTRAINT chk_ref_format CHECK (
-    (role IN ('student', 'bde') AND ref ~ '^STD[0-9]{5,}$')
-    OR (role = 'teacher'   AND ref ~ '^PROF[0-9]{3,}$')
-    OR (role = 'admin'     AND ref ~ '^ADMIN[0-9]{3,}$')
-    OR (role = 'developer' AND ref ~ '^DEV[0-9]{3,}$')
+    CASE WHEN deleted_at IS NOT NULL THEN ref ~ '^SUPPR[0-9a-f]{12}$'
+    ELSE (role IN ('student', 'bde') AND ref ~ '^STD[0-9]{5,}$')
+      OR (role = 'teacher'   AND ref ~ '^PROF[0-9]{3,}$')
+      OR (role = 'admin'     AND ref ~ '^ADMIN[0-9]{3,}$')
+      OR (role = 'developer' AND ref ~ '^DEV[0-9]{3,}$')
+    END
   )
 );
 
+CREATE INDEX idx_users_deletion ON users(deletion_at) WHERE deletion_at IS NOT NULL;
 CREATE INDEX idx_users_ues_gin ON users USING GIN (ues);
 CREATE INDEX idx_users_pseudo_trgm ON users USING GIN (pseudo gin_trgm_ops);
 CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users

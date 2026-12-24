@@ -4,7 +4,7 @@ import api from "../api/axios";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
 import TwoFactorCard from "../components/profile/TwoFactorCard";
-import DeactivateAccountCard from "../components/profile/DeactivateAccountCard";
+import LeaveAccountCard from "../components/profile/LeaveAccountCard";
 import DataExportCard from "../components/profile/DataExportCard";
 import ReportSettingsCard from "../components/reports/ReportSettingsCard";
 import { subscribeToPush, unsubscribeFromPush, isSubscribedToPush } from "../push";
@@ -584,7 +584,7 @@ export default function ProfilePage() {
               className={`transition-all duration-500 ${visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"}`}
               style={{ transitionDelay: "310ms" }}
             >
-              <DeactivateAccountCard />
+              <LeaveAccountCard />
             </div>
           </div>
         </main>

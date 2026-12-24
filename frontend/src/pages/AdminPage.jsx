@@ -716,12 +716,12 @@ export default function AdminPage() {
                               <td className="py-3.5 px-4 whitespace-nowrap">
                                 {u.id !== user.id && renderTwoFactorButton(u, "text-gray-400 hover:text-navy transition p-1.5 rounded-xl")}
                                 {u.id !== user.id && renderSuspensionButton(u, "text-gray-400 hover:text-navy transition p-1.5 rounded-xl")}
-                                {u.id !== user.id && (
+                                {u.id !== user.id && user.role === "developer" && (
                                   <button
                                     type="button"
                                     onClick={() => setConfirmState({
                                       title: "Supprimer cet utilisateur ?",
-                                      message: `${u.ref} — ${u.prenom} ${u.nom}. Cette action est irréversible.`,
+                                      message: `${u.ref} — ${u.prenom} ${u.nom}. Ses données personnelles sont effacées tout de suite et pour toujours. Ses messages et publications restent, signés « Compte supprimé ».`,
                                       confirmLabel: "Supprimer",
                                       confirmColor: "red",
                                       icon: faTrash,
@@ -803,12 +803,12 @@ export default function AdminPage() {
                           </select>
                           {u.id !== user.id && renderTwoFactorButton(u, "px-3 py-1.5 bg-surface text-navy rounded-xl hover:bg-navy/10 transition")}
                           {u.id !== user.id && renderSuspensionButton(u, "px-3 py-1.5 bg-surface text-navy rounded-xl hover:bg-navy/10 transition")}
-                          {u.id !== user.id && (
+                          {u.id !== user.id && user.role === "developer" && (
                             <button
                               type="button"
                               onClick={() => setConfirmState({
                                 title: "Supprimer cet utilisateur ?",
-                                message: `${u.ref} — ${u.prenom} ${u.nom}. Cette action est irréversible.`,
+                                message: `${u.ref} — ${u.prenom} ${u.nom}. Ses données personnelles sont effacées tout de suite et pour toujours. Ses messages et publications restent, signés « Compte supprimé ».`,
                                 confirmLabel: "Supprimer",
                                 confirmColor: "red",
                                 icon: faTrash,

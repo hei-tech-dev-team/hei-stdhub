@@ -46,7 +46,10 @@ describe("SELF-DEACTIVATION (#183)", function () {
     await db.query("INSERT INTO messages (sender_id, receiver_id, content) VALUES ($1, $2, $3)", [id, SEED_IDS.teacher, encrypt("à bientôt")]);
     await db.query("INSERT INTO push_subscriptions (user_id, endpoint, endpoint_lookup, auth_key, p256dh_key) VALUES ($1, 'e', $2, 'a', 'p')", [id, "8".repeat(64)]);
     expect((await deactivate("password")).status).to.equal(200);
-    expect(await visible()).to.deep.equal([0, 0, 0, 404]);
+    // Still listed for the teacher, who has a conversation with them; not for anybody else.
+    expect(await visible()).to.deep.equal([0, 1, 1, 404]);
+    const developer = (await loginAs("DEV001")).body.token;
+    expect((await request(app).get("/api/messages/contacts?q=STD98303").set(as(developer))).body.total).to.equal(0);
     expect((await request(app).get("/api/auth/me").set(as(token))).status).to.equal(401);
     expect((await db.query("SELECT 1 FROM push_subscriptions WHERE user_id = $1", [id])).rowCount).to.equal(0);
     const thread = await request(app).get(`/api/messages/private/${id}`).set(as(other));

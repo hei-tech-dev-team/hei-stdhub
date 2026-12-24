@@ -161,7 +161,7 @@ addRoles("user:list", ["admin", "developer"]);
 // fine-grained privileged-target rules kept in the route handler
 // (loadManageableTarget).
 addRoles("user:manage", ["admin", "developer"]);
-addRoles("user:delete", ["admin", "developer"]);
+addRoles("user:delete", ["developer"]); // erases someone for good; admins can suspend (#183)
 addRoles("user:inviteCreate", ["admin", "developer"]);
 addRoles("user:inviteBulkCreate", ["admin", "developer"]);
 // UE assignment: admin only (inline adminOnly middleware)

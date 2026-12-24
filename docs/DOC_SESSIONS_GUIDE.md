@@ -115,6 +115,18 @@ plus a fresh 2FA code when enrolled). Their sessions and push subscriptions end,
 contacts and profiles no longer show them. Messages and posts stay. Logging in brings the account
 back.
 
+## Deleted accounts (#183)
+
+`POST /api/account/deletion` hides the account and sets `deletion_at` 30 days ahead. Until then the
+member can log in, but every route except the cancellation answers 403 `DELETION_PENDING`.
+
+A daily job (3:45, `services/accountDeletion.js`) then empties the account: personal rows and files
+are deleted, and the `users` row keeps only a random `SUPPR…` reference and the name
+"Compte supprimé …", because private messages need both ends. Queries that count or list members
+must skip `deleted_at IS NOT NULL`. Database backups keep the old data until they expire.
+
+Only a developer can erase someone else (`DELETE /api/admin/users/:id`, at once). Admins suspend.
+
 ## New device alert (#182)
 
 After a login, the `hei_device` cookie (HttpOnly, one year) keeps a keyed digest of the account.

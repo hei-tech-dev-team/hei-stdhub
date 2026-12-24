@@ -18,6 +18,7 @@ const NO_BODY = new Set([
   "PATCH /api/pings/:id/accept",
   "PATCH /api/pings/:id/refuse",
   "POST /api/suggestions/confirm",
+  "POST /api/account/deletion/cancel",
 ]);
 
 describe("VALIDATION — every request is checked by a schema (#140)", () => {
