@@ -15,6 +15,7 @@ const {
       disconnectUser,
       resetTwoFactor,
 } = require("../services/sessionService");
+const { eraseAccount } = require("../services/accountDeletion");
 const { twoFactorColumn } = require("../services/twoFactor");
 const { alertPrivileged, sendPushToUser } = require("../services/notificationService");
 
@@ -55,7 +56,7 @@ const PRIVILEGED_ROLES = ["admin", "developer"];
  */
 const loadManageableTarget = async (req, res) => {
       const { rows } = await db.query(
-            "SELECT id, ref, role, email FROM users WHERE id=$1",
+            "SELECT id, ref, role, email FROM users WHERE id=$1 AND deleted_at IS NULL",
             [req.params.id],
       );
       if (!rows.length) {
@@ -83,10 +84,10 @@ const loadManageableTarget = async (req, res) => {
             const [counts, byRole] = await Promise.all([
                   db.query(`
                     SELECT
-                      (SELECT COUNT(*) FROM users) AS total_users,
+                      (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS total_users,
                       (SELECT COUNT(*) FROM messages) AS total_messages
                   `),
-                  db.query("SELECT role, COUNT(*) FROM users GROUP BY role"),
+                  db.query("SELECT role, COUNT(*) FROM users WHERE deleted_at IS NULL GROUP BY role"),
             ]);
             res.json({
                   total_users: parseInt(counts.rows[0].total_users),
@@ -114,11 +115,11 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
       try {
             const { q, role: roles, limit: pageLimit, offset: pageOffset } = req.query;
 
-            let countQuery = "SELECT COUNT(*) FROM users WHERE 1=1";
+            let countQuery = "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL";
             let query = `
                   SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at, ${twoFactorColumn("users")}
                   FROM users
-                  WHERE 1=1
+                  WHERE deleted_at IS NULL
             `;
             const params = [];
             if (q) {
@@ -329,7 +330,7 @@ router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requ
       try {
             const target = await loadManageableTarget(req, res);
             if (!target) return;
-            await db.query("DELETE FROM users WHERE id=$1", [target.id]);
+            await eraseAccount(target.id);
             disconnectUser(req.app.get("io"), target.id, "account_deleted");
             await logAdminAction(req, "user.delete", target.id, {
                   ref: target.ref,
@@ -345,7 +346,7 @@ router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requ
 router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrade", "user"), requireFreshCode, async (req, res) => {
       try {
             const { rows } = await db.query(
-                  "SELECT id, role FROM users WHERE id = $1",
+                  "SELECT id, role FROM users WHERE id = $1 AND deleted_at IS NULL",
                   [req.params.id],
             );
             if (!rows.length)
@@ -501,7 +502,7 @@ router.get("/invitations", auth, requirePermission("user:list", "user"), validat
       }
 });
 
-router.delete("/invitations/:id", auth, requirePermission("user:delete", "user"), async (req, res) => {
+router.delete("/invitations/:id", auth, requirePermission("user:inviteCreate", "user"), async (req, res) => {
       try {
             await db.query("DELETE FROM invitations WHERE id=$1", [
                   req.params.id,

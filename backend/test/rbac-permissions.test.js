@@ -67,7 +67,7 @@ const ROLE_LIST_ACTIONS = [
   ["customUe:delete", "customUe", ["admin", "developer"]],
   ["user:list", "user", ["admin", "developer"]],
   ["user:manage", "user", ["admin", "developer"]],
-  ["user:delete", "user", ["admin", "developer"]],
+  ["user:delete", "user", ["developer"]],
   ["user:inviteCreate", "user", ["admin", "developer"]],
   ["user:inviteBulkCreate", "user", ["admin", "developer"]],
   ["user:roleUpgrade", "user", ["admin", "developer"]],
@@ -141,7 +141,6 @@ describe("RBAC — shared permission model (unit)", () => {
       const adminAndDev = [
         "user:list",
         "user:manage",
-        "user:delete",
         "user:inviteCreate",
         "user:inviteBulkCreate",
         "user:roleUpgrade",

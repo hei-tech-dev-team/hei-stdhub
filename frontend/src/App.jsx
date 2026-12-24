@@ -43,6 +43,8 @@ const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const ReportDetailPage = lazy(() => import("./pages/ReportDetailPage"));
 const DevReportsPage = lazy(() => import("./pages/DevReportsPage"));
 
+const PendingDeletionPage = lazy(() => import("./pages/PendingDeletionPage"));
+
 const NotFound = lazy(() => import("./components/errors/NotFound"));
 const ServerError = lazy(() => import("./components/errors/ServerError"));
 const Maintenance = lazy(() => import("./components/errors/Maintenance"));
@@ -131,6 +133,13 @@ export default function App() {
     enabled: pageSwipeEnabled,
     onSwipe: navigateAdjacentPage,
   });
+
+  if (user?.deletion_at)
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <PendingDeletionPage />
+      </Suspense>
+    );
 
   return (
     <>

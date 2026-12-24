@@ -7,7 +7,8 @@ const requireFreshCode = require("../middleware/requireFreshCode");
 const { validate, str } = require("../middleware/validate");
 const { limiter, byUser } = require("../services/rateLimit");
 const { logAdminAction } = require("../services/auditLog");
-const { revokeUserSessions, disconnectUser } = require("../services/sessionService");
+const { DELETION_DELAY_DAYS } = require("../services/accountDeletion");
+const { revokeUserSessions, disconnectUser, invalidateUserCache } = require("../services/sessionService");
 const { openRows, USER_FIELDS } = require("../services/crypto");
 const { LIMITS } = require("../../shared/limits");
 
@@ -96,25 +97,50 @@ router.post(
   },
 );
 
-// Hides the member from search, contacts and profiles until they log in again (#183).
-// Messages and posts stay: others keep their conversations.
-router.post("/deactivation", auth, requirePermission("user:edit", "user"), ...confirmed, async (req, res) => {
+/** Hides the member and signs them out everywhere. With `days`, their data is erased after that delay. */
+const hideAccount = (action, days = null) => async (req, res) => {
   const client = await db.pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("UPDATE users SET deactivated_at = NOW() WHERE id = $1", [req.user.id]);
-    await revokeUserSessions(req.user.id, "deactivated", { client, bumpVersion: false });
+    await client.query(
+      "UPDATE users SET deactivated_at = NOW(), deletion_at = NOW() + $2::int * INTERVAL '1 day' WHERE id = $1",
+      [req.user.id, days],
+    );
+    await revokeUserSessions(req.user.id, action, { client, bumpVersion: false });
     await client.query("DELETE FROM push_subscriptions WHERE user_id = $1", [req.user.id]);
     await client.query("COMMIT");
-    disconnectUser(req.app.get("io"), req.user.id, "deactivated");
-    await logAdminAction(req, "account.deactivate", req.user.id);
+    disconnectUser(req.app.get("io"), req.user.id, action);
+    await logAdminAction(req, `account.${action}`, req.user.id);
     res.json({ success: true });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
-    console.error("POST /account/deactivation:", err.message);
+    console.error(`POST /account (${action}):`, err.message);
     res.status(500).json({ error: "Erreur serveur." });
   } finally {
     client.release();
+  }
+};
+
+// Hidden from search and profiles until they log in again (#183). Messages and posts stay:
+// others keep their conversations.
+router.post("/deactivation", auth, requirePermission("user:edit", "user"), ...confirmed, hideAccount("deactivate"));
+
+router.post("/deletion", auth, requirePermission("user:edit", "user"), ...confirmed, hideAccount("delete", DELETION_DELAY_DAYS));
+
+// Logging in is the proof: `auth` lets a pending account reach this route and nothing else.
+router.post("/deletion/cancel", auth, requirePermission("user:edit", "user"), async (req, res) => {
+  try {
+    const { rowCount } = await db.query(
+      "UPDATE users SET deletion_at = NULL, deactivated_at = NULL WHERE id = $1 AND deletion_at IS NOT NULL AND deleted_at IS NULL",
+      [req.user.id],
+    );
+    if (!rowCount) return res.status(400).json({ error: "Aucune suppression en attente." });
+    invalidateUserCache(req.user.id);
+    await logAdminAction(req, "account.delete.cancel", req.user.id);
+    res.json({ success: true });
+  } catch (err) {
+    console.error("POST /account/deletion/cancel:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
   }
 });
 

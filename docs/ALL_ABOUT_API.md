@@ -292,6 +292,8 @@ go to each user's own room and clients refetch via REST.
 |--------|----------|------|-------------|
 | POST | `/api/account/export` | Yes | The member's own data as a JSON file. Body: `{ "password" }`, plus a fresh 2FA code when enrolled. 5 per hour, shared with the route below |
 | POST | `/api/account/deactivation` | Yes | Hides the account and signs it out everywhere; logging in brings it back. Same body and checks |
+| POST | `/api/account/deletion` | Yes | Hides the account and erases it after 30 days. Same body and checks |
+| POST | `/api/account/deletion/cancel` | Yes | Brings the account back; the only thing it can do once logged in again |
 
 ### Push Notifications (`/api/push`)
 

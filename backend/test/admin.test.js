@@ -32,7 +32,7 @@ describe("ADMIN — DELETE /users/:id", () => {
     expect(res.status).to.equal(401);
   });
 
-  itWithToken("returns 400 when deleting own account", async () => {
+  itWithToken("refuses an admin, who can only suspend", async () => {
     const me = await agent
       .get("/api/auth/me")
       .set("Authorization", `Bearer ${adminToken}`);
@@ -40,17 +40,13 @@ describe("ADMIN — DELETE /users/:id", () => {
     const res = await agent
       .delete(`/api/admin/users/${myId}`)
       .set("Authorization", `Bearer ${adminToken}`);
-    expect(res.status).to.equal(400);
-    expect(res.body).to.have.property(
-      "error",
-      "Impossible de supprimer votre propre compte.",
-    );
+    expect(res.status).to.equal(403);
   });
 
   itWithToken("returns 404 when deleting an unknown user", async () => {
     const res = await agent
       .delete(`/api/admin/users/${UNKNOWN_ID}`)
-      .set("Authorization", `Bearer ${adminToken}`);
+      .set("Authorization", `Bearer ${(await loginAs("DEV001")).body.token}`);
     expect(res.status).to.equal(404);
   });
 });

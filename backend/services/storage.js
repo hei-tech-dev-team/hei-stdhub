@@ -286,6 +286,12 @@ async function removeFile(key, resourceType = "image") {
     }
 }
 
+/** Avatars are only known by their URL: finds the file behind one of ours. */
+async function removeAvatar(url) {
+    const match = /\/((?:hei-stdhub\/)?avatars\/[\w-]+)(\.\w+)$/.exec(url || "");
+    if (match) await removeFile(useCloudinary ? match[1] : match[1] + match[2]);
+}
+
 module.exports = {
     single,
     many,
@@ -296,5 +302,6 @@ module.exports = {
     privateFileTarget,
     removePrivateFile,
     removeFile,
+    removeAvatar,
     contentMatchesType,
 };

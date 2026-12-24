@@ -17,6 +17,7 @@ const requestId = require("./middleware/requestId");
 
 const { startMessagePurgeJob } = require("./services/messagePurgeJob");
 const { startSessionCleanupJob } = require("./services/sessionCleanupJob");
+const { startAccountDeletionJob } = require("./services/accountDeletion");
 const { startNeonQuotaJob } = require("./services/neonQuotaJob");
 const { warnIfSeedAccountsPresent } = require("./services/securityChecks");
 
@@ -101,6 +102,7 @@ io.use(async (socket, next) => {
   try {
     const user = await verifyAccessToken(token);
     if (!user) return next(new Error("Token invalide."));
+    if (user.deletion_at) return next(new Error("Compte en attente de suppression."));
     socket.user = user;
     next();
   } catch {
@@ -355,6 +357,7 @@ const { isUuid } = require("./services/ids");
 
 startMessagePurgeJob(io);
 startSessionCleanupJob();
+startAccountDeletionJob();
 startNeonQuotaJob();
 
 const PORT = process.env.PORT || 3001;
