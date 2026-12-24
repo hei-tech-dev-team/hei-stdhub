@@ -245,7 +245,7 @@ function privateFileTarget(key, resourceType = "image", mimeType = "image/jpeg")
     if (useCloudinary) {
         const format = mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1] || "jpg";
         return {
-            redirect: cloudinary.utils.private_download_url(key, format, {
+            url: cloudinary.utils.private_download_url(key, format, {
                 type: "private",
                 expires_at: Math.floor(Date.now() / 1000) + 60,
             }),
