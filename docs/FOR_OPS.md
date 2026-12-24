@@ -226,6 +226,18 @@ first-party; API and Socket.IO calls still go directly to Render.
 
 ---
 
+## Release to production
+
+1. Run the new files of `backend/db/migrations/` on the production database (direct URL).
+2. Merge `dev` into `main` with a merge commit. Vercel deploys the frontend at once.
+3. When CI is green, the **CD** workflow waits: Actions → CD → Review deployments → Production →
+   Approve and deploy. Reviewers are listed in Settings → Environments → Production.
+4. CD calls the Render deploy hook, and Render deploys the latest commit of `main`.
+
+Auto-Deploy is off on the production Render service, so without an approval the old API keeps
+running behind the new frontend: approve soon after the merge. The preproduction service still
+deploys `dev` by itself.
+
 ## Runbook
 
 ### Start / Stop
