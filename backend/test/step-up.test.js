@@ -49,6 +49,7 @@ describe("STEP-UP — sensitive actions need a fresh code (#131)", function () {
     ["patch", `/api/admin/users/${victimId}/role-upgrade`],
     ["patch", `/api/admin/users/${victimId}/role`, { role: "student" }],
     ["patch", `/api/admin/users/${victimId}/email`, { email: "step.up2@example.com" }],
+    ["patch", `/api/admin/users/${victimId}/suspension`, { suspended: true }],
     ["post", `/api/suggestions/${suggestionId}/author`, { reason: "test" }],
     ["delete", `/api/admin/users/${victimId}`],
   ];
