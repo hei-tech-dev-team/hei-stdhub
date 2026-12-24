@@ -515,6 +515,7 @@ describe("AUTH — Forgot/Reset Password", () => {
         .post("/api/auth/forgot-password/send-email")
         .send({ email });
       expect(sendRes.status).to.equal(200);
+      await new Promise((r) => setTimeout(r, 200)); // the token is saved after the answer
 
       const { rows } = await db.query(
         `SELECT id FROM password_reset_tokens
