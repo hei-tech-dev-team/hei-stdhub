@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const db = require("../db");
 const { encrypt, decrypt } = require("./crypto");
-const { twoFactorColumn } = require("./twoFactor");
+const { twoFactorColumn, disable: removeTwoFactor } = require("./twoFactor");
 const {
   REFRESH_TOKEN_TTL_DAYS,
   REFRESH_REUSE_GRACE_SECONDS,
@@ -364,6 +364,23 @@ const revokeUserSessions = async (
   return { sessionIds: rows.map((row) => row.id), tokenVersion };
 };
 
+/** Removes the second factor of a member who lost it and closes their sessions. False when there is none. */
+const resetTwoFactor = async (userId) => {
+  const client = await db.pool.connect();
+  try {
+    await client.query("BEGIN");
+    const removed = await removeTwoFactor(client, userId);
+    if (removed) await revokeUserSessions(userId, "2fa_reset", { client });
+    await client.query("COMMIT");
+    return removed;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
 const disconnectUser = (io, userId, reason, emit = true) => {
   if (!io) return;
   const room = `user:${userId}`;
@@ -454,6 +471,7 @@ const cleanupSessions = async () => {
 
 module.exports = {
   markTwoFactor,
+  resetTwoFactor,
   hashToken,
   publicUser,
   createSession,

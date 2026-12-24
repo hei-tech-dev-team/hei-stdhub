@@ -24,7 +24,8 @@ import {
   faAngleRight,
   faCode,
   faUserSlash,
-  faUserCheck
+  faUserCheck,
+  faKey
 } from "@fortawesome/free-solid-svg-icons";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
@@ -367,6 +368,37 @@ export default function AdminPage() {
     );
   };
 
+  const handleTwoFactorReset = async (u) => {
+    try {
+      await api.delete(`/admin/users/${u.id}/two-factor`);
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, two_factor: false } : x)));
+      showToast(`Double authentification de ${u.ref} retirée`);
+    } catch (err) {
+      showToast(err.response?.data?.error || "Erreur lors de la réinitialisation", "error");
+    }
+  };
+
+  // Developers only, like the API route.
+  const renderTwoFactorButton = (u, className) => user.role === "developer" && u.two_factor && (
+    <button
+      type="button"
+      onClick={() => setConfirmState({
+        title: "Retirer sa double authentification ?",
+        message: `${u.ref} — ${u.prenom} ${u.nom} sera déconnecté et se connectera avec son seul mot de passe. Vérifiez d'abord que la demande vient bien de cette personne.`,
+        confirmLabel: "Retirer",
+        confirmColor: "red",
+        icon: faKey,
+        onConfirm: () => { handleTwoFactorReset(u); setConfirmState(null); },
+        onCancel: () => setConfirmState(null),
+      })}
+      className={className}
+      title="Retirer la double authentification"
+      aria-label={`Retirer la double authentification de ${u.ref}`}
+    >
+      <FontAwesomeIcon icon={faKey} />
+    </button>
+  );
+
   const suspendedBadge = <span className="ml-2 px-2 py-0.5 rounded-full bg-red-50 text-red-600 text-xs font-medium">Suspendu</span>;
 
   const handleDelete = async (userId, ref) => {
@@ -682,6 +714,7 @@ export default function AdminPage() {
                                 {new Date(u.created_at).toLocaleDateString("fr-FR")}
                               </td>
                               <td className="py-3.5 px-4 whitespace-nowrap">
+                                {u.id !== user.id && renderTwoFactorButton(u, "text-gray-400 hover:text-navy transition p-1.5 rounded-xl")}
                                 {u.id !== user.id && renderSuspensionButton(u, "text-gray-400 hover:text-navy transition p-1.5 rounded-xl")}
                                 {u.id !== user.id && (
                                   <button
@@ -768,6 +801,7 @@ export default function AdminPage() {
                             <option value="admin">Admin</option>
                             <option value="bde">BDE</option>
                           </select>
+                          {u.id !== user.id && renderTwoFactorButton(u, "px-3 py-1.5 bg-surface text-navy rounded-xl hover:bg-navy/10 transition")}
                           {u.id !== user.id && renderSuspensionButton(u, "px-3 py-1.5 bg-surface text-navy rounded-xl hover:bg-navy/10 transition")}
                           {u.id !== user.id && (
                             <button

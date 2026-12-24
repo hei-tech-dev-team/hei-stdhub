@@ -168,6 +168,8 @@ addRoles("user:inviteBulkCreate", ["admin", "developer"]);
 addRoles("user:ueAssign", ["admin"]);
 // Role upgrade to bde: admin + developer
 addRoles("user:roleUpgrade", ["admin", "developer"]);
+// Removing someone's second factor: developer only (#181)
+addRoles("user:twoFactorReset", ["developer"]);
 
 // ============ BDE KANBAN (server.js socket handlers) ============
 // Only bde can join bde room and broadcast updates
