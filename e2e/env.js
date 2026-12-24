@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,14 +30,16 @@ if (process.env.NODE_ENV === "production") {
   throw new Error("E2E tests must not run in production.");
 }
 
+// Generated for each run: a private key never belongs in the repository, even for tests.
+const vapid = createRequire(path.join(ROOT, "backend", "package.json"))("web-push").generateVAPIDKeys();
+
 const defaults = {
   NODE_ENV: "test",
   CLIENT_URL: "http://localhost:5173",
   JWT_SECRET: "e2e-only-jwt-secret-0123456789abcdef0123456789",
   DATA_KEY: Buffer.alloc(32, 0x42).toString("base64"),
-  VAPID_PUBLIC_KEY:
-    "BA-2yTorvD2ofVuMM6jloqf14BsbfI4f2G5OO91T5VPDsMvSKOHg9GXiVX1EgrM2M40FXQgswXIdeX7hWnwI1dc",
-  VAPID_PRIVATE_KEY: "3vC3NacyTCSYUEfc4iW-Gveb8_mamtCCfefiy1Zz25Y",
+  VAPID_PUBLIC_KEY: vapid.publicKey,
+  VAPID_PRIVATE_KEY: vapid.privateKey,
 };
 
 for (const [key, value] of Object.entries(defaults)) {
