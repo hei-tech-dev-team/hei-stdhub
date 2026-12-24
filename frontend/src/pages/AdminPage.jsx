@@ -22,7 +22,9 @@ import {
   faExclamationTriangle,
   faAngleLeft,
   faAngleRight,
-  faCode
+  faCode,
+  faUserSlash,
+  faUserCheck
 } from "@fortawesome/free-solid-svg-icons";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
@@ -330,6 +332,43 @@ export default function AdminPage() {
     }
   };
 
+  const handleSuspension = async (u) => {
+    try {
+      const { data } = await api.patch(`/admin/users/${u.id}/suspension`, { suspended: !u.suspended_at });
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, suspended_at: data.suspended_at } : x)));
+      showToast(data.suspended_at ? `${u.ref} suspendu` : `${u.ref} réactivé`);
+    } catch (err) {
+      showToast(err.response?.data?.error || "Erreur lors de la suspension", "error");
+    }
+  };
+
+  const renderSuspensionButton = (u, className) => {
+    const label = u.suspended_at ? "Réactiver" : "Suspendre";
+    return (
+      <button
+        type="button"
+        onClick={() => setConfirmState({
+          title: `${label} ce compte ?`,
+          message: u.suspended_at
+            ? `${u.ref} — ${u.prenom} ${u.nom} pourra de nouveau se connecter.`
+            : `${u.ref} — ${u.prenom} ${u.nom} sera déconnecté et ne pourra plus se connecter. Rien n'est supprimé.`,
+          confirmLabel: label,
+          confirmColor: u.suspended_at ? undefined : "red",
+          icon: u.suspended_at ? faUserCheck : faUserSlash,
+          onConfirm: () => { handleSuspension(u); setConfirmState(null); },
+          onCancel: () => setConfirmState(null),
+        })}
+        className={className}
+        title={label}
+        aria-label={`${label} ${u.ref}`}
+      >
+        <FontAwesomeIcon icon={u.suspended_at ? faUserCheck : faUserSlash} />
+      </button>
+    );
+  };
+
+  const suspendedBadge = <span className="ml-2 px-2 py-0.5 rounded-full bg-red-50 text-red-600 text-xs font-medium">Suspendu</span>;
+
   const handleDelete = async (userId, ref) => {
     try {
       await api.delete(`/admin/users/${userId}`);
@@ -433,7 +472,7 @@ export default function AdminPage() {
           onClose={() => setToast(null)}
         />
       )}
-      <main className="flex-1 flex flex-col min-h-0 safe-x safe-top safe-bottom">
+      <main className="flex-1 flex flex-col min-h-0 min-w-0 safe-x safe-top safe-bottom">
         <div ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden">
           <div className="relative">
             <div className="relative">
@@ -562,7 +601,7 @@ export default function AdminPage() {
                         <tbody>
                           {users.map((u) => (
                             <tr key={u.id} className="border-b border-surface last:border-0 hover:bg-surface transition-colors duration-150">
-                              <td className="py-3.5 px-4 font-semibold text-navy whitespace-nowrap">{u.ref}</td>
+                              <td className="py-3.5 px-4 font-semibold text-navy whitespace-nowrap">{u.ref}{u.suspended_at && suspendedBadge}</td>
                               <td className="py-3.5 px-4 whitespace-nowrap">
                                 <span className="text-gray-700">{u.prenom} {u.nom}</span>
                               </td>
@@ -642,7 +681,8 @@ export default function AdminPage() {
                               <td className="py-3.5 px-4 text-gray-400 text-xs whitespace-nowrap">
                                 {new Date(u.created_at).toLocaleDateString("fr-FR")}
                               </td>
-                              <td className="py-3.5 px-4">
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                {u.id !== user.id && renderSuspensionButton(u, "text-gray-400 hover:text-navy transition p-1.5 rounded-xl")}
                                 {u.id !== user.id && (
                                   <button
                                     type="button"
@@ -676,6 +716,7 @@ export default function AdminPage() {
                         <div className="flex items-center justify-between mb-3">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-navy text-sm">{u.ref}</span>
+                            {u.suspended_at && suspendedBadge}
                           </div>
                           {renderRoleBadge(u.role)}
                         </div>
@@ -727,6 +768,7 @@ export default function AdminPage() {
                             <option value="admin">Admin</option>
                             <option value="bde">BDE</option>
                           </select>
+                          {u.id !== user.id && renderSuspensionButton(u, "px-3 py-1.5 bg-surface text-navy rounded-xl hover:bg-navy/10 transition")}
                           {u.id !== user.id && (
                             <button
                               type="button"

@@ -144,7 +144,7 @@ const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
 
 // Members sign in with their school ref, email or pseudo (#182).
 const LOGIN_FIELDS = `id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
-              token_version, must_change_password, ${twoFactor.twoFactorColumn("users")}`;
+              token_version, must_change_password, suspended_at, ${twoFactor.twoFactorColumn("users")}`;
 const findLoginUser = async (value) => {
   const where = value.includes("@")
     ? ["email_lookup = $1", emailLookup(value)]
@@ -446,7 +446,8 @@ router.post("/login", validate({ body: loginBody }), loginAccountLimiter, async 
     const user = req.loginUser;
     // Same message, status and bcrypt cost whether the account exists or not.
     const valid = await bcrypt.compare(password, user?.password || DUMMY_HASH);
-    if (!user || !valid) {
+    // A suspended account gets that answer too (#183).
+    if (!user || !valid || user.suspended_at) {
       await logAdminAction(req, "auth.login.failed", user?.id ?? null, { identifier: ref });
       return res.status(401).json({ error: "Identifiant ou mot de passe incorrect." });
     }

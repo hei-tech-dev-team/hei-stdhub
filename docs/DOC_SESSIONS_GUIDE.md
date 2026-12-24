@@ -101,6 +101,13 @@ A role change revokes all of the target's sessions and increments
 `users.token_version`. An administrator cannot modify a `developer` account or
 assign that role; only a `developer` can.
 
+## Suspended accounts (#183)
+
+An admin or a developer can suspend an account from the admin page
+(`PATCH /api/admin/users/:id/suspension`, fresh 2FA code). Its sessions and push subscriptions
+end at once, and a login gets the same answer as a wrong password. Nothing is deleted, and it
+can be undone. Only a developer can suspend an admin or a developer.
+
 ## New device alert (#182)
 
 After a login, the `hei_device` cookie (HttpOnly, one year) keeps a keyed digest of the account.

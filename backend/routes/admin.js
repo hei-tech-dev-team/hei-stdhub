@@ -113,7 +113,7 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
 
             let countQuery = "SELECT COUNT(*) FROM users WHERE 1=1";
             let query = `
-                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at 
+                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at 
                   FROM users
                   WHERE 1=1
             `;
@@ -245,6 +245,46 @@ router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"),
             if (err.code === "23505")
                   return res.status(409).json({ error: "Email déjà utilisé." });
             console.error("ERREUR PATCH EMAIL:", err.message);
+            res.status(500).json({ error: "Erreur serveur." });
+      }
+});
+
+// Suspending closes every session and ends push notifications; the account and its content stay (#183).
+router.patch("/users/:id/suspension", auth, requirePermission("user:manage", "user"), validate({ body: { suspended: z.boolean({ error: "Champ requis." }) } }), requireFreshCode, async (req, res) => {
+      const { suspended } = req.body;
+      if (req.params.id === req.user.id)
+            return res.status(403).json({ error: "Impossible de suspendre votre propre compte." });
+      try {
+            const target = await loadManageableTarget(req, res);
+            if (!target) return;
+            const client = await db.pool.connect();
+            let updated;
+            try {
+                  await client.query("BEGIN");
+                  const { rows } = await client.query(
+                        `UPDATE users SET suspended_at = CASE WHEN $1 THEN COALESCE(suspended_at, NOW()) END
+                         WHERE id=$2
+                         RETURNING id, ref, suspended_at`,
+                        [suspended, target.id],
+                  );
+                  updated = rows[0];
+                  if (suspended) {
+                        // The new token version also stops a login that is waiting for its 2FA code.
+                        await revokeUserSessions(target.id, "suspended", { client });
+                        await client.query("DELETE FROM push_subscriptions WHERE user_id=$1", [target.id]);
+                  }
+                  await client.query("COMMIT");
+            } catch (err) {
+                  await client.query("ROLLBACK").catch(() => {});
+                  throw err;
+            } finally {
+                  client.release();
+            }
+            if (suspended) disconnectUser(req.app.get("io"), target.id, "suspended");
+            await logAdminAction(req, suspended ? "user.suspend" : "user.unsuspend", target.id, { ref: target.ref });
+            res.json(updated);
+      } catch (err) {
+            console.error("ERREUR SUSPENSION:", err.message);
             res.status(500).json({ error: "Erreur serveur." });
       }
 });
