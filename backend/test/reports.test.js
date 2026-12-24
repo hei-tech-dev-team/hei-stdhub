@@ -1,3 +1,4 @@
+const http = require("http");
 const chai = require("chai");
 const request = require("supertest");
 const { describe, it, before, after } = require("mocha");
@@ -145,6 +146,25 @@ describe("Reports (#186)", function () {
     const owner = await request(app).get(`/api/reports/attachments/${attachment.id}`).set(as("a"));
     expect(owner.status).to.equal(200);
     expect(owner.headers["content-type"]).to.match(/image\/png/);
+    // With Cloudinary the API relays the image: a redirect would be blocked by the site's CSP.
+    const localTarget = storage.privateFileTarget;
+    const remote = http.createServer((req, res) => (req.url === "/ok" ? res.end(PNG) : res.writeHead(401).end()));
+    await new Promise((resolve) => remote.listen(0, "127.0.0.1", resolve));
+    try {
+      const base = `http://127.0.0.1:${remote.address().port}`;
+      storage.privateFileTarget = () => ({ url: `${base}/ok` });
+      const relayed = await request(app).get(`/api/reports/attachments/${attachment.id}`).set(as("a"));
+      expect(relayed.status).to.equal(200);
+      expect(relayed.headers["content-type"]).to.match(/^image\/png/);
+      expect(Buffer.compare(relayed.body, PNG)).to.equal(0);
+      storage.privateFileTarget = () => ({ url: `${base}/refused` });
+      const refused = await request(app).get(`/api/reports/attachments/${attachment.id}`).set(as("a"));
+      expect(refused.status).to.equal(404);
+    } finally {
+      storage.privateFileTarget = localTarget;
+      remote.close();
+    }
+
     const dev = await request(app).get(`/api/reports/attachments/${attachment.id}`).set(as("dev"));
     expect(dev.status).to.equal(200);
 

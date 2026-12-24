@@ -172,8 +172,13 @@ router.get("/attachments/:id", auth, requirePermission("report:read", "report"),
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
     res.setHeader("Content-Disposition", 'inline; filename="capture"');
-    if (target.redirect) return res.redirect(302, target.redirect);
     res.type(attachment.mime_type);
+    if (target.url) {
+      // Relayed, not redirected: the site's CSP does not allow api.cloudinary.com (10 MB max).
+      const upstream = await fetch(target.url, { signal: AbortSignal.timeout(15000) });
+      if (!upstream.ok) return res.status(404).json({ error: "Capture introuvable." });
+      return res.send(Buffer.from(await upstream.arrayBuffer()));
+    }
     res.sendFile(target.path, (err) => {
       if (err && !res.headersSent) res.status(404).json({ error: "Capture introuvable." });
     });
