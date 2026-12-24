@@ -187,9 +187,11 @@ npm run build
 | API (Render) | stdhub-zcfb.onrender.com | hei-stdhub-preprod.onrender.com |
 | Neon project | `hei-stdhub` | `hei-stdhub-preprod` |
 
-On Vercel, `API_URL`, `VITE_API_URL` and `AUTH_PROXY_SECRET` have a Preview value for the
-`dev` branch only. **Previews of other branches still use the production API.** Run a new
-migration on `hei-stdhub-preprod` before merging it into `dev`. Fake data only.
+On Vercel, `API_URL`, `VITE_API_URL` and `AUTH_PROXY_SECRET` have one value for Production and
+another for Preview: every preview uses the preproduction API, never production. That API only
+accepts calls from the `dev` site (`CLIENT_URL`), so other previews show the pages but cannot
+sign in fully. Run a new migration on `hei-stdhub-preprod` before merging it into `dev`. Fake
+data only.
 
 Set **Root Directory** to `frontend` in the Vercel project settings. This is
 required for the `api/auth/[...path].js` serverless function to be discovered.
