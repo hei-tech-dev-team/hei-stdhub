@@ -20,7 +20,7 @@ const router = express.Router();
 
 const { limiter, byUser } = require("../services/rateLimit");
 
-const reactionsLimiter = limiter({ name: "reactions", windowMs: 60 * 1000, max: 30 });
+const reactionsLimiter = limiter({ name: "reactions", windowMs: 60 * 1000, max: 30, keyGenerator: byUser });
 
 const uploadLimiter = limiter({
   name: "chat-upload",
@@ -521,7 +521,7 @@ const emitToConversation = (io, msg, event, payload) => {
 };
 
 // add reaction to a message (toggle)
-router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
+router.post("/:id/reactions", auth, requirePermission("message:react", "message"), reactionsLimiter, validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
   const messageId = req.params.id;
   const { emoji } = req.body;
   const userId = req.user.id;
