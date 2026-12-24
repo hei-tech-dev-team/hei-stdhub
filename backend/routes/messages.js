@@ -137,7 +137,7 @@ router.get("/search", auth, requirePermission("user:read", "user"), validate({ q
     const { rows } = await db.query(
       `SELECT id, ref, pseudo, role, avatar
        FROM users
-       WHERE id != $1
+       WHERE id != $1 AND deactivated_at IS NULL
          AND (pseudo ILIKE $2 OR ref ILIKE $2)
        ORDER BY pseudo
        LIMIT 10`,
@@ -154,7 +154,7 @@ router.get("/contacts", auth, requirePermission("user:read", "user"), validate({
   try {
     const { q, limit, offset } = req.query;
     const params = [req.user.id];
-    let whereClause = "WHERE id != $1";
+    let whereClause = "WHERE id != $1 AND deactivated_at IS NULL";
     if (q) {
       params.push(`%${q}%`);
       whereClause += ` AND (pseudo ILIKE $${params.length} OR ref ILIKE $${params.length})`;

@@ -49,6 +49,7 @@ CREATE TABLE users (
   created_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
   updated_at           TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
   suspended_at         TIMESTAMPTZ  NULL, -- set: cannot log in (#183)
+  deactivated_at       TIMESTAMPTZ  NULL, -- set by the member: hidden until they log in again (#183)
   CONSTRAINT chk_ref_format CHECK (
     (role IN ('student', 'bde') AND ref ~ '^STD[0-9]{5,}$')
     OR (role = 'teacher'   AND ref ~ '^PROF[0-9]{3,}$')

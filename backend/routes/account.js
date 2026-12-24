@@ -7,13 +7,14 @@ const requireFreshCode = require("../middleware/requireFreshCode");
 const { validate, str } = require("../middleware/validate");
 const { limiter, byUser } = require("../services/rateLimit");
 const { logAdminAction } = require("../services/auditLog");
+const { revokeUserSessions, disconnectUser } = require("../services/sessionService");
 const { openRows, USER_FIELDS } = require("../services/crypto");
 const { LIMITS } = require("../../shared/limits");
 
 const router = express.Router();
 
-const exportLimiter = limiter({
-  name: "account-export",
+const accountLimiter = limiter({
+  name: "account",
   windowMs: 60 * 60 * 1000,
   max: 5,
   keyGenerator: byUser,
@@ -22,6 +23,24 @@ const exportLimiter = limiter({
 
 /** A member without a second factor confirms with their password alone. */
 const freshCodeIfEnrolled = (req, res, next) => (req.user.two_factor ? requireFreshCode(req, res, next) : next());
+
+const checkPassword = async (req, res, next) => {
+  try {
+    const { rows } = await db.query("SELECT password FROM users WHERE id = $1", [req.user.id]);
+    if (await bcrypt.compare(req.body.password, rows[0].password)) return next();
+    res.status(400).json({ error: "Mot de passe incorrect." });
+  } catch (err) {
+    console.error("account password check:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+};
+
+const confirmed = [
+  validate({ body: { password: str(LIMITS.password, "Mot de passe requis.").min(1, "Mot de passe requis.") } }),
+  freshCodeIfEnrolled,
+  accountLimiter,
+  checkPassword,
+];
 
 // [section, query on the member's id, encrypted columns]. Columns are listed one by one: a new
 // secret column must never end up in the file by itself.
@@ -59,15 +78,9 @@ router.post(
   "/export",
   auth,
   requirePermission("user:read", "user"),
-  validate({ body: { password: str(LIMITS.password, "Mot de passe requis.").min(1, "Mot de passe requis.") } }),
-  freshCodeIfEnrolled,
-  exportLimiter,
+  ...confirmed,
   async (req, res) => {
     try {
-      const { rows } = await db.query("SELECT password FROM users WHERE id = $1", [req.user.id]);
-      if (!(await bcrypt.compare(req.body.password, rows[0].password)))
-        return res.status(400).json({ error: "Mot de passe incorrect." });
-
       const data = { exported_at: new Date().toISOString(), notes: NOTES };
       for (const [name, sql, encrypted = []] of SECTIONS) {
         data[name] = openRows((await db.query(sql, [req.user.id])).rows, encrypted);
@@ -82,5 +95,27 @@ router.post(
     }
   },
 );
+
+// Hides the member from search, contacts and profiles until they log in again (#183).
+// Messages and posts stay: others keep their conversations.
+router.post("/deactivation", auth, requirePermission("user:edit", "user"), ...confirmed, async (req, res) => {
+  const client = await db.pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("UPDATE users SET deactivated_at = NOW() WHERE id = $1", [req.user.id]);
+    await revokeUserSessions(req.user.id, "deactivated", { client, bumpVersion: false });
+    await client.query("DELETE FROM push_subscriptions WHERE user_id = $1", [req.user.id]);
+    await client.query("COMMIT");
+    disconnectUser(req.app.get("io"), req.user.id, "deactivated");
+    await logAdminAction(req, "account.deactivate", req.user.id);
+    res.json({ success: true });
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("POST /account/deactivation:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  } finally {
+    client.release();
+  }
+});
 
 module.exports = router;

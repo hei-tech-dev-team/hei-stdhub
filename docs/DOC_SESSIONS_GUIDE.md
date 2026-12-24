@@ -108,6 +108,13 @@ An admin or a developer can suspend an account from the admin page
 end at once, and a login gets the same answer as a wrong password. Nothing is deleted, and it
 can be undone. Only a developer can suspend an admin or a developer.
 
+## Deactivated accounts (#183)
+
+A member can hide their own account from their profile (`POST /api/account/deactivation`, password,
+plus a fresh 2FA code when enrolled). Their sessions and push subscriptions end, and search,
+contacts and profiles no longer show them. Messages and posts stay. Logging in brings the account
+back.
+
 ## New device alert (#182)
 
 After a login, the `hei_device` cookie (HttpOnly, one year) keeps a keyed digest of the account.
