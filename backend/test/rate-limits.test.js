@@ -71,4 +71,21 @@ describe("RATE LIMITS — shared Postgres store (#136)", () => {
     const global = await send({ is_global: true, content: "salut tout le monde" });
     expect(global.headers["ratelimit-limit"]).to.equal("30");
   });
+
+  it("counts chat reactions per account, not per address", async () => {
+    // On Render every direct call arrives from the same internal addresses.
+    const react = async (ref) => {
+      const { body } = await request(app).post("/api/auth/login").send({ ref, password: "password" });
+      return () =>
+        request(app)
+          .post("/api/messages/01940000-0000-7000-8000-00000000ffff/reactions")
+          .set("Authorization", `Bearer ${body.token}`)
+          .send({ emoji: "👍" });
+    };
+    const [student, teacher] = [await react("STD25001"), await react("PROF001")];
+    const before = Number((await teacher()).headers["ratelimit-remaining"]);
+    await student();
+    await student();
+    expect(Number((await teacher()).headers["ratelimit-remaining"])).to.equal(before - 1);
+  });
 });

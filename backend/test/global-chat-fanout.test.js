@@ -34,6 +34,7 @@ describe("GLOBAL CHAT — no notification fan-out (#188)", () => {
       pseudo: "flood188", password: PASSWORD_HASH, role: "student",
     });
     [token, floodToken] = await Promise.all([login("PROF001"), login(floodRef)]);
+    await settle(); // each login saves a "new device" notification (#315)
   });
 
   after(async () => {

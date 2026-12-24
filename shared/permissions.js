@@ -109,22 +109,12 @@ addRoles("suggestion:confirm", ["bde"]); // confirm all & publish the announceme
 addRoles("suggestion:report", ["bde", "admin"]); // generate PDF report
 addRoles("suggestion:author", ["developer"]); // reveal an anonymous author, audited (abuse only)
 
-// ============ SUPPORT TICKET (routes/supportTickets.js) ============
-// Create: any authenticated user
-addMinRole("supportTicket:create", "student");
-// Read/update/respond/delete: developer + admin only (via requirePermission)
-addRoles("supportTicket:read", ["developer", "admin"]);
-addRoles("supportTicket:update", ["developer", "admin"]);
-addRoles("supportTicket:respond", ["developer", "admin"]);
-addRoles("supportTicket:delete", ["developer", "admin"]);
-
-// ============ BUG REPORT (routes/bugReports.js) ============
-// Create: any authenticated user
-addMinRole("bugReport:create", "student");
-// Read/update/delete: developer + admin only (via developerOrAdmin)
-addRoles("bugReport:read", ["developer", "admin"]);
-addRoles("bugReport:update", ["developer", "admin"]);
-addRoles("bugReport:delete", ["developer", "admin"]);
+// ============ REPORTS (routes/reports.js, routes/devReports.js) ============
+// Users only ever read their own reports in the route handlers.
+addMinRole("report:create", "student");
+addMinRole("report:read", "student");
+// The dev console is developer-only; admins never see security reports.
+addRoles("report:manage", ["developer"]);
 
 // ============ PING (routes/pings.js) ============
 // Any authenticated user
@@ -171,13 +161,15 @@ addRoles("user:list", ["admin", "developer"]);
 // fine-grained privileged-target rules kept in the route handler
 // (loadManageableTarget).
 addRoles("user:manage", ["admin", "developer"]);
-addRoles("user:delete", ["admin", "developer"]);
+addRoles("user:delete", ["developer"]); // erases someone for good; admins can suspend (#183)
 addRoles("user:inviteCreate", ["admin", "developer"]);
 addRoles("user:inviteBulkCreate", ["admin", "developer"]);
 // UE assignment: admin only (inline adminOnly middleware)
 addRoles("user:ueAssign", ["admin"]);
 // Role upgrade to bde: admin + developer
 addRoles("user:roleUpgrade", ["admin", "developer"]);
+// Removing someone's second factor: developer only (#181)
+addRoles("user:twoFactorReset", ["developer"]);
 
 // ============ BDE KANBAN (server.js socket handlers) ============
 // Only bde can join bde room and broadcast updates

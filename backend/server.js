@@ -13,9 +13,11 @@ const { can } = require("../shared/permissions");
 const { LIMITS } = require("../shared/limits");
 const webpush = require("web-push");
 const clientIp = require("./middleware/clientIp");
+const requestId = require("./middleware/requestId");
 
 const { startMessagePurgeJob } = require("./services/messagePurgeJob");
 const { startSessionCleanupJob } = require("./services/sessionCleanupJob");
+const { startAccountDeletionJob } = require("./services/accountDeletion");
 const { startNeonQuotaJob } = require("./services/neonQuotaJob");
 const { warnIfSeedAccountsPresent } = require("./services/securityChecks");
 
@@ -39,6 +41,7 @@ webpush.setVapidDetails(
 
 const app = express();
 app.set("trust proxy", 1);
+app.use(requestId);
 app.use(clientIp);
 
 const server = http.createServer(app);
@@ -99,6 +102,7 @@ io.use(async (socket, next) => {
   try {
     const user = await verifyAccessToken(token);
     if (!user) return next(new Error("Token invalide."));
+    if (user.deletion_at) return next(new Error("Compte en attente de suppression."));
     socket.user = user;
     next();
   } catch {
@@ -120,6 +124,7 @@ app.use(
     origin: corsOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-CSRF-Token"],
+    exposedHeaders: ["X-Request-Id"],
     credentials: true,
     maxAge: 600,
   }),
@@ -154,9 +159,10 @@ app.use("/api/push", require("./routes/push"));
 app.use("/api/pings", require("./routes/pings"));
 app.use("/api/custom-ues", require("./routes/custom-ues"));
 app.use("/api/admin", require("./routes/admin"));
-app.use("/api/bug-reports", require("./routes/bugReports"));
-app.use("/api/support-tickets", require("./routes/supportTickets"));
+app.use("/api/reports", require("./routes/reports"));
+app.use("/api/dev/reports", require("./routes/devReports"));
 app.use("/api/posts", require("./routes/post"));
+app.use("/api/account", require("./routes/account"));
 
 // Health check endpoint
 app.get("/api/health", (req, res) =>
@@ -182,7 +188,7 @@ app.use((err, req, res, next) => {
   if (err.name === "MulterError") {
     return res.status(400).json({ error: err.message });
   }
-  console.error("Unhandled error:", err);
+  console.error(`[${req.id}] Unhandled error:`, err);
   res.status(500).json({ error: "Erreur serveur." });
 });
 
@@ -254,9 +260,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("dev:join", () => {
-    // The "developers" room relays ticket:new events; joining it requires
-    // the same permission that allows reading support tickets.
-    if (can(socket.user, "supportTicket:read", "supportTicket")) {
+    if (can(socket.user, "report:manage", "report")) {
       socket.join("developers");
     }
   });
@@ -353,6 +357,7 @@ const { isUuid } = require("./services/ids");
 
 startMessagePurgeJob(io);
 startSessionCleanupJob();
+startAccountDeletionJob();
 startNeonQuotaJob();
 
 const PORT = process.env.PORT || 3001;

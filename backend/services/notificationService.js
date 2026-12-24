@@ -118,7 +118,7 @@ async function sendPushToAll({ title, body, tag, url, type }) {
   const data = { title, body, tag, url, icon: "/logo.png" };
   const notifType = type || "general";
   try {
-    const { rows: userIds } = await db.query(`SELECT id FROM users`);
+    const { rows: userIds } = await db.query("SELECT id FROM users WHERE deleted_at IS NULL");
     await saveNotificationsBatch(userIds.map(r => r.id), notifType, title, body, data);
   } catch (err) {
     console.error("sendPushToAll save error:", err.message);

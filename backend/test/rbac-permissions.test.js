@@ -34,8 +34,8 @@ const MIN_ROLE_ACTIONS = [
   ["comment:delete", "comment"],
   ["comment:moderate", "comment"],
   ["comment:hide", "comment"],
-  ["supportTicket:create", "supportTicket"],
-  ["bugReport:create", "bugReport"],
+  ["report:create", "report"],
+  ["report:read", "report"],
   ["ping:send", "ping"],
   ["ping:read", "ping"],
   ["ping:accept", "ping"],
@@ -58,13 +58,7 @@ const ROLE_LIST_ACTIONS = [
   ["suggestion:confirm", "suggestion", ["bde"]],
   ["suggestion:report", "suggestion", ["bde", "admin"]],
   ["suggestion:author", "suggestion", ["developer"]],
-  ["supportTicket:read", "supportTicket", ["admin", "developer"]],
-  ["supportTicket:update", "supportTicket", ["admin", "developer"]],
-  ["supportTicket:respond", "supportTicket", ["admin", "developer"]],
-  ["supportTicket:delete", "supportTicket", ["admin", "developer"]],
-  ["bugReport:read", "bugReport", ["admin", "developer"]],
-  ["bugReport:update", "bugReport", ["admin", "developer"]],
-  ["bugReport:delete", "bugReport", ["admin", "developer"]],
+  ["report:manage", "report", ["developer"]],
   ["support:read", "support", ROLES],
   ["support:create", "support", ["teacher", "admin"]],
   ["support:delete", "support", ["teacher", "admin"]],
@@ -73,10 +67,11 @@ const ROLE_LIST_ACTIONS = [
   ["customUe:delete", "customUe", ["admin", "developer"]],
   ["user:list", "user", ["admin", "developer"]],
   ["user:manage", "user", ["admin", "developer"]],
-  ["user:delete", "user", ["admin", "developer"]],
+  ["user:delete", "user", ["developer"]],
   ["user:inviteCreate", "user", ["admin", "developer"]],
   ["user:inviteBulkCreate", "user", ["admin", "developer"]],
   ["user:roleUpgrade", "user", ["admin", "developer"]],
+  ["user:twoFactorReset", "user", ["developer"]],
   ["user:ueAssign", "user", ["admin"]],
   ["bde:kanban:join", "bde", ["bde"]],
   ["bde:kanban:update", "bde", ["bde"]],
@@ -146,22 +141,13 @@ describe("RBAC — shared permission model (unit)", () => {
       const adminAndDev = [
         "user:list",
         "user:manage",
-        "user:delete",
         "user:inviteCreate",
         "user:inviteBulkCreate",
         "user:roleUpgrade",
-        "supportTicket:read",
-        "bugReport:read",
         "customUe:create",
       ];
       for (const action of adminAndDev) {
-        const resource = action.startsWith("supportTicket")
-          ? "supportTicket"
-          : action.startsWith("bugReport")
-            ? "bugReport"
-            : action.startsWith("customUe")
-              ? "customUe"
-              : "user";
+        const resource = action.startsWith("customUe") ? "customUe" : "user";
         expect(can(asUser("admin"), action, resource), `admin → ${action}`).to.equal(true);
         expect(can(asUser("developer"), action, resource), `developer → ${action}`).to.equal(true);
         for (const role of ["bde", "teacher", "student"]) {

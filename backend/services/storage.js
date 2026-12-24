@@ -14,6 +14,7 @@ const DAILY_QUOTA = 100 * MB;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_FILES = 5;
 const UPLOAD_ROOT = path.join(__dirname, "..", "uploads");
+const PRIVATE_UPLOAD_ROOT = path.join(__dirname, "..", "private-uploads");
 
 // Allowed types: the declared MIME must match the file's magic bytes (#138),
 // and the stored extension comes from this table, never from the client.
@@ -108,15 +109,22 @@ const AVATAR_ERRORS = {
     count: "Une seule image est autorisée.",
 };
 
-const makeUpload = (accepts, maxSize, errors) =>
+const REPORT_ERRORS = {
+    type: "Format d'image non autorisé (JPG, PNG, WEBP ou GIF).",
+    size: "Image trop volumineuse (10 Mo max).",
+    count: "Trop de fichiers (3 max).",
+};
+
+const makeUpload = (accepts, maxSize, errors, maxFiles = MAX_FILES) =>
     multer({
         storage: multer.memoryStorage(),
-        limits: { fileSize: maxSize, files: MAX_FILES },
+        limits: { fileSize: maxSize, files: maxFiles },
         fileFilter: (req, file, cb) => (accepts(file.mimetype) ? cb(null, true) : cb(new Error(errors.type))),
     });
 const isAllowed = (mime) => Boolean(ALLOWED_TYPES[mime]);
 const upload = makeUpload(isAllowed, MAX_FILE_SIZE, FILE_ERRORS);
 const avatarUpload = makeUpload((mime) => isAllowed(mime) && mime.startsWith("image/"), AVATAR_MAX_SIZE, AVATAR_ERRORS);
+const reportUpload = makeUpload((mime) => isAllowed(mime) && mime.startsWith("image/"), MAX_FILE_SIZE, REPORT_ERRORS, 3);
 
 /** Checks the uploaded files, then replaces images with their cleaned version. Must run after `auth`. */
 async function processFiles(req, res, side) {
@@ -170,6 +178,7 @@ function wrap(handler, { errors = FILE_ERRORS, side } = {}) {
 const single = (field = "file") => wrap(upload.single(field));
 const many = (field = "files", max = MAX_FILES) => wrap(upload.array(field, max));
 const avatar = () => wrap(avatarUpload.single("avatar"), { errors: AVATAR_ERRORS, side: AVATAR_SIDE });
+const reportImages = () => wrap(reportUpload.array("files", 3), { errors: REPORT_ERRORS });
 
 async function saveFile(file, folder) {
     const isImage = file.mimetype.startsWith("image/");
@@ -210,6 +219,58 @@ async function saveFile(file, folder) {
     };
 }
 
+async function savePrivateFile(file, folder) {
+    if (useCloudinary) {
+        const result = await new Promise((resolve, reject) => {
+            cloudinary.uploader
+                .upload_stream(
+                    { folder: `hei-stdhub-private/${folder}`, resource_type: "image", type: "private" },
+                    (err, res) => (err ? reject(err) : resolve(res)),
+                )
+                .end(file.buffer);
+        });
+        return { key: result.public_id, resourceType: result.resource_type, size: file.size };
+    }
+
+    const ext = ALLOWED_TYPES[file.mimetype].ext;
+    const name = crypto.randomBytes(16).toString("hex") + ext;
+    const dir = path.join(PRIVATE_UPLOAD_ROOT, folder);
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(path.join(dir, name), file.buffer);
+    return { key: `${folder}/${name}`, resourceType: "image", size: file.size };
+}
+
+/** Local path for a private file, or a short-lived signed URL on Cloudinary. */
+function privateFileTarget(key, resourceType = "image", mimeType = "image/jpeg") {
+    if (useCloudinary) {
+        const format = mimeType === "image/jpeg" ? "jpg" : mimeType.split("/")[1] || "jpg";
+        return {
+            url: cloudinary.utils.private_download_url(key, format, {
+                type: "private",
+                expires_at: Math.floor(Date.now() / 1000) + 60,
+            }),
+        };
+    }
+    const target = path.resolve(PRIVATE_UPLOAD_ROOT, key);
+    if (!target.startsWith(PRIVATE_UPLOAD_ROOT + path.sep)) return null;
+    return { path: target };
+}
+
+async function removePrivateFile(key, resourceType = "image") {
+    if (!key) return;
+    try {
+        if (useCloudinary) {
+            await cloudinary.uploader.destroy(key, { resource_type: resourceType, type: "private" });
+        } else {
+            const target = path.resolve(PRIVATE_UPLOAD_ROOT, key);
+            if (!target.startsWith(PRIVATE_UPLOAD_ROOT + path.sep)) return;
+            await fs.promises.unlink(target);
+        }
+    } catch (e) {
+        if (e.code !== "ENOENT") console.warn("[storage] removePrivateFile:", e.message);
+    }
+}
+
 async function removeFile(key, resourceType = "image") {
     if (!key) return;
     try {
@@ -225,4 +286,22 @@ async function removeFile(key, resourceType = "image") {
     }
 }
 
-module.exports = { single, many, avatar, saveFile, removeFile, contentMatchesType };
+/** Avatars are only known by their URL: finds the file behind one of ours. */
+async function removeAvatar(url) {
+    const match = /\/((?:hei-stdhub\/)?avatars\/[\w-]+)(\.\w+)$/.exec(url || "");
+    if (match) await removeFile(useCloudinary ? match[1] : match[1] + match[2]);
+}
+
+module.exports = {
+    single,
+    many,
+    avatar,
+    reportImages,
+    saveFile,
+    savePrivateFile,
+    privateFileTarget,
+    removePrivateFile,
+    removeFile,
+    removeAvatar,
+    contentMatchesType,
+};

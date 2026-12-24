@@ -23,6 +23,7 @@ import FeedNotification from "./components/layout/FeedNotification";
 import BottomTabBar from "./components/layout/BottomTabBar";
 import StepUpDialog from "./components/ui/StepUpDialog";
 import InstallPrompt from "./components/ui/InstallPrompt";
+import ReportEntryPoints from "./components/reports/ReportEntryPoints";
 
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const RegisterPage = lazy(() => import("./pages/RegisterPage"));
@@ -37,6 +38,12 @@ const SuggestionPage = lazy(() => import("./pages/SuggestionPage"));
 const BDEPage = lazy(() => import("./pages/BDEPage"));
 const UserProfilePage = lazy(() => import("./pages/UserProfilePage"));
 const PingBoxPage = lazy(() => import("./pages/PingBoxPage"));
+const NewReportPage = lazy(() => import("./pages/NewReportPage"));
+const ReportsPage = lazy(() => import("./pages/ReportsPage"));
+const ReportDetailPage = lazy(() => import("./pages/ReportDetailPage"));
+const DevReportsPage = lazy(() => import("./pages/DevReportsPage"));
+
+const PendingDeletionPage = lazy(() => import("./pages/PendingDeletionPage"));
 
 const NotFound = lazy(() => import("./components/errors/NotFound"));
 const ServerError = lazy(() => import("./components/errors/ServerError"));
@@ -89,6 +96,13 @@ function BDERoute({ children }) {
   return children;
 }
 
+function DevReportRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingFallback />;
+  if (!can(user, "report:manage", "report")) return <Navigate to={deniedPath(user)} replace />;
+  return children;
+}
+
 export default function App() {
   const { user, firstLogin } = useAuth();
   const location = useLocation();
@@ -120,6 +134,13 @@ export default function App() {
     onSwipe: navigateAdjacentPage,
   });
 
+  if (user?.deletion_at)
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <PendingDeletionPage />
+      </Suspense>
+    );
+
   return (
     <>
       <Helmet>
@@ -145,6 +166,11 @@ export default function App() {
             <Route path="/bde" element={<BDERoute><BDEPage /></BDERoute>} />
             <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
             <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
+            <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
+            <Route path="/reports/new" element={<ProtectedRoute><NewReportPage /></ProtectedRoute>} />
+            <Route path="/reports/:id" element={<ProtectedRoute><ReportDetailPage /></ProtectedRoute>} />
+            <Route path="/dev/reports" element={<DevReportRoute><DevReportsPage /></DevReportRoute>} />
+            <Route path="/dev/reports/:id" element={<DevReportRoute><DevReportsPage /></DevReportRoute>} />
             <Route path="/user/:ref" element={<ProtectedRoute><UserProfilePage /></ProtectedRoute>} />
             <Route path="/pings" element={<ProtectedRoute><PingBoxPage onBoundarySwipe={navigateAdjacentPage} /></ProtectedRoute>} />
 
@@ -157,6 +183,7 @@ export default function App() {
       </Suspense>
       {showBottomTabBar && <BottomTabBar />}
       {user && <FeedNotification />}
+      {user && <ReportEntryPoints />}
       {user && <StepUpDialog />}
       {user && firstLogin && <OnboardingModal />}
       {/* Install banner is rendered for all users but suppressed during the

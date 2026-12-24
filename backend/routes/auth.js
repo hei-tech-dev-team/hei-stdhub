@@ -144,7 +144,7 @@ const REF_FORMAT = /^(STD\d{5,}|PROF\d{3,}|ADMIN\d{3,}|DEV\d{3,})$/;
 
 // Members sign in with their school ref, email or pseudo (#182).
 const LOGIN_FIELDS = `id, ref, nom, prenom, email, pseudo, password, role, ues, avatar, first_login,
-              token_version, must_change_password, suspended_at, ${twoFactor.twoFactorColumn("users")}`;
+              token_version, must_change_password, suspended_at, deactivated_at, deletion_at, ${twoFactor.twoFactorColumn("users")}`;
 const findLoginUser = async (value) => {
   const where = value.includes("@")
     ? ["email_lookup = $1", emailLookup(value)]
@@ -468,7 +468,10 @@ router.post("/login", validate({ body: loginBody }), loginAccountLimiter, async 
 });
 
 const completeLogin = async (req, res, user) => {
-  if (user.first_login) await db.query("UPDATE users SET first_login = FALSE WHERE id = $1", [user.id]);
+  // Logging in is also how a member brings a deactivated account back (#183). One waiting to be
+  // erased stays hidden until they cancel.
+  if (user.first_login || (user.deactivated_at && !user.deletion_at))
+    await db.query("UPDATE users SET first_login = FALSE, deactivated_at = CASE WHEN deletion_at IS NOT NULL THEN deactivated_at END WHERE id = $1", [user.id]);
   return issueSession(req, res, user, {
     // Reached with a second factor only through /2fa/verify.
     twoFactor: user.two_factor,
@@ -829,7 +832,7 @@ router.post("/forgot-password/send-email", validate({ body: { email: recoveryEma
 router.get("/user/:ref", auth, requirePermission("user:read", "user"), validate({ params: { ref: text(LIMITS.ref).toUpperCase() } }), async (req, res) => {
   try {
     const { rows } = await db.query(
-      "SELECT id, ref, nom, prenom, pseudo, role, avatar FROM users WHERE ref=$1",
+      "SELECT id, ref, nom, prenom, pseudo, role, avatar FROM users WHERE ref=$1 AND deactivated_at IS NULL",
       [req.params.ref],
     );
     if (!rows.length)
@@ -1041,7 +1044,7 @@ router.post("/reset-password", resetPasswordLimiter, validate({ body: resetBody 
 router.get("/me", auth, requirePermission("user:read", "user"), async (req, res) => {
   try {
     const { rows } = await db.query(
-      `SELECT id, ref, nom, prenom, email, pseudo, role, ues, avatar, ${twoFactor.twoFactorColumn("users")}
+      `SELECT id, ref, nom, prenom, email, pseudo, role, ues, avatar, deletion_at, ${twoFactor.twoFactorColumn("users")}
        FROM users WHERE id=$1`,
       [req.user.id],
     );

@@ -17,7 +17,7 @@ Frontend (Vercel) ─── HTTPS ───→ Backend (Render)
 - **Auth proxy**: Vercel function `frontend/api/auth/[...path].js`, same-origin `/api/auth/*` → Render
 - **Backend**: Render (free tier sleeps after inactivity, keep-alive ping by the `keep-alive.yml` workflow)
 - **Database**: Neon PostgreSQL (`aws-eu-central-1`). The app uses the pooled URL (`-pooler` host); schema work uses the direct URL
-- **File Storage**: Cloudinary (avatars, chat files)
+- **File Storage**: Cloudinary (avatars, chat files, private report screenshots)
 - **Push Notifications**: Web Push API (VAPID keys from the host environment in production — see `SECRET_ROTATION.md`)
 
 The refresh cookie is host-only and scoped to `/api/auth`, so it is only sent to
@@ -105,9 +105,10 @@ For a local override, use `frontend/.env.local` (ignored by git).
 > a strong, unique password.
 
 > 🔑 **`DATA_KEY` encrypts personal data** (names, emails, messages, suggestions,
-> tickets, push subscriptions, session IPs). Generate it once
-> (`openssl rand -base64 32`), store it in Render **and** in a password manager.
-> Losing or changing it makes that data unreadable; there is no rotation yet.
+> report descriptions/messages/internal notes, push subscriptions, session IPs).
+> Generate it once (`openssl rand -base64 32`), store it in Render **and** in a
+> password manager. Losing or changing it makes that data unreadable; there is
+> no rotation yet.
 
 ### 1. Database (Neon)
 
@@ -141,6 +142,21 @@ cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run create-
 database owner can still remove the trigger, so the database password stays critical.
 Every request by a developer that is not a GET is recorded as `dev.request`.
 
+#### Upgrading an existing database (#186 Signal to dev)
+
+Existing databases still have legacy `support_tickets`/`bug_reports`. Run the
+two migrations in order on the direct connection, backing up first:
+
+```bash
+pg_dump "$DATABASE_URL_DIRECT" > backup_before_186.sql
+# 1. Additive: creates report tables and copies legacy rows; old tables remain for rollback.
+psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/migrations/186-signal-to-dev.sql
+# 2. Deploy the matching backend, verify migrated reports in the developer console, then:
+psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/migrations/186-drop-legacy-reports.sql
+```
+
+Do not run the cleanup migration before verifying the copy; it drops
+`support_ticket_responses`, `support_tickets` and `bug_reports`.
 
 Neon Free scales the compute to zero when idle: the keep-alive ping hits
 `/api/health`, which never touches the database, so it does not keep the
@@ -210,6 +226,18 @@ first-party; API and Socket.IO calls still go directly to Render.
 
 ---
 
+## Release to production
+
+1. Run the new files of `backend/db/migrations/` on the production database (direct URL).
+2. Merge `dev` into `main` with a merge commit. Vercel deploys the frontend at once.
+3. When CI is green, the **CD** workflow waits: Actions → CD → Review deployments → Production →
+   Approve and deploy. Reviewers are listed in Settings → Environments → Production.
+4. CD calls the Render deploy hook, and Render deploys the latest commit of `main`.
+
+Auto-Deploy is off on the production Render service, so without an approval the old API keeps
+running behind the new frontend: approve soon after the merge. The preproduction service still
+deploys `dev` by itself.
+
 ## Runbook
 
 ### Start / Stop
@@ -261,7 +289,7 @@ Update the URL there if the Render service changes.
 | Response time | APM / logs | < 1s |
 | Database connections | `pg` pool | < 80% of max |
 | Neon quota | Daily check, notifies the admins (see [Neon quota](#neon-quota)) | < 80% of compute and transfer |
-| Disk space | `uploads/` directory | < 80% full |
+| Disk space | `uploads/` and `private-uploads/` directories | < 80% full |
 | SSL cert expiry | Monitor | > 30 days |
 
 ### Neon quota
@@ -320,8 +348,8 @@ psql "$DATABASE_URL" < backup_20250101.sql
 ```
 
 ### File Storage
-- **Cloudinary**: Assets stored in Cloudinary folders. No local backup needed.
-- **Local uploads**: `backend/uploads/` — include in periodic backups if needed.
+- **Cloudinary**: Assets stored in Cloudinary folders, including private report screenshots (`hei-stdhub-private/reports/`, served only via short-lived signed URLs). No local backup needed.
+- **Local uploads**: `backend/uploads/` (public avatars/chat) and `backend/private-uploads/` (report screenshots) — include in periodic backups if needed. In production `CLOUDINARY_*` should be configured so Render's ephemeral disk is not used for uploads.
 
 ---
 
@@ -395,6 +423,8 @@ still has its old value — rotate it, do not bypass the guard.
 ```bash
 cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run reset-2fa -- --ref ADMIN001
 ```
+
+A developer can do the same from the admin page (key button), except for their own account.
 
 It closes their sessions and is recorded in `admin_audit_log`. They log in with
 their password and enroll again.

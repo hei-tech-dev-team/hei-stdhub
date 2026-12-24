@@ -3,6 +3,9 @@ const { logAdminAction } = require("../services/auditLog");
 
 const PASSWORD_CHANGE_ROUTES = new Set(["GET /api/auth/me", "PATCH /api/auth/password", "POST /api/auth/logout-all"]);
 
+// An account waiting to be erased can only be brought back (#183).
+const PENDING_DELETION_ROUTES = new Set(["GET /api/auth/me", "POST /api/auth/logout-all", "POST /api/account/deletion/cancel"]);
+
 module.exports = async function auth(req, res, next) {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer "))
@@ -23,6 +26,8 @@ module.exports = async function auth(req, res, next) {
         error: "Vous devez changer votre mot de passe temporaire.",
         code: "PASSWORD_CHANGE_REQUIRED",
       });
+    if (user.deletion_at && !PENDING_DELETION_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`))
+      return res.status(403).json({ error: "Votre compte est en attente de suppression.", code: "DELETION_PENDING" });
     next();
   } catch (err) {
     console.error("[auth] token verification failed:", err.message);

@@ -112,8 +112,10 @@ describe("ADMIN — privileged accounts can only be managed by a developer", () 
       expect(res.status).to.equal(403);
     });
 
-    it("lets an admin delete a student and records it", async () => {
-      const res = await as(adminToken).del(`/api/admin/users/${victimId}`);
+    it("lets only a developer delete a student, and records it", async () => {
+      const refused = await as(adminToken).del(`/api/admin/users/${victimId}`);
+      expect(refused.status).to.equal(403);
+      const res = await as((await loginAs("DEV001")).body.token).del(`/api/admin/users/${victimId}`);
       expect(res.status).to.equal(200);
       const entry = await lastAudit("user.delete", victimId);
       expect(entry).to.exist;

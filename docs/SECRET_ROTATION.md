@@ -222,8 +222,9 @@ exist yet.
 - **Runtime secrets:** Render → Environment. This is what the backend reads.
 - **CI/CD secrets:** GitHub → Settings → Environments → Production. Keep only
   what the workflows actually need (`DATABASE_URL_DIRECT`,
-  `BACKEND_DEPLOY_HOOK_URL`, and any future deploy credentials). None is set
-  today: Render and Vercel deploy `main` through their own Git integration.
+  `BACKEND_DEPLOY_HOOK_URL`, and any future deploy credentials). Only
+  `BACKEND_DEPLOY_HOOK_URL` is set today. If it leaks, regenerate the hook in
+  Render and replace it here: anyone who has it can trigger a deploy.
 - **Vercel proxy:** `API_URL` and `AUTH_PROXY_SECRET` in the project settings.
 - **Local development:** an ignored `.env` with local-only values. Never copy
   production values into it.

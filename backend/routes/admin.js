@@ -13,7 +13,11 @@ const { limiter, byUser } = require("../services/rateLimit");
 const {
       revokeUserSessions,
       disconnectUser,
+      resetTwoFactor,
 } = require("../services/sessionService");
+const { eraseAccount } = require("../services/accountDeletion");
+const { twoFactorColumn } = require("../services/twoFactor");
+const { alertPrivileged, sendPushToUser } = require("../services/notificationService");
 
 const router = express.Router();
 
@@ -52,7 +56,7 @@ const PRIVILEGED_ROLES = ["admin", "developer"];
  */
 const loadManageableTarget = async (req, res) => {
       const { rows } = await db.query(
-            "SELECT id, ref, role, email FROM users WHERE id=$1",
+            "SELECT id, ref, role, email FROM users WHERE id=$1 AND deleted_at IS NULL",
             [req.params.id],
       );
       if (!rows.length) {
@@ -80,10 +84,10 @@ const loadManageableTarget = async (req, res) => {
             const [counts, byRole] = await Promise.all([
                   db.query(`
                     SELECT
-                      (SELECT COUNT(*) FROM users) AS total_users,
+                      (SELECT COUNT(*) FROM users WHERE deleted_at IS NULL) AS total_users,
                       (SELECT COUNT(*) FROM messages) AS total_messages
                   `),
-                  db.query("SELECT role, COUNT(*) FROM users GROUP BY role"),
+                  db.query("SELECT role, COUNT(*) FROM users WHERE deleted_at IS NULL GROUP BY role"),
             ]);
             res.json({
                   total_users: parseInt(counts.rows[0].total_users),
@@ -111,11 +115,11 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
       try {
             const { q, role: roles, limit: pageLimit, offset: pageOffset } = req.query;
 
-            let countQuery = "SELECT COUNT(*) FROM users WHERE 1=1";
+            let countQuery = "SELECT COUNT(*) FROM users WHERE deleted_at IS NULL";
             let query = `
-                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at 
+                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at, ${twoFactorColumn("users")}
                   FROM users
-                  WHERE 1=1
+                  WHERE deleted_at IS NULL
             `;
             const params = [];
             if (q) {
@@ -289,6 +293,33 @@ router.patch("/users/:id/suspension", auth, requirePermission("user:manage", "us
       }
 });
 
+// For a member who lost their phone and recovery codes (#181). They sign in with their password,
+// then enroll again.
+router.delete("/users/:id/two-factor", auth, requirePermission("user:twoFactorReset", "user"), requireFreshCode, async (req, res) => {
+      if (req.params.id === req.user.id)
+            return res.status(403).json({ error: "Un autre développeur doit réinitialiser votre double authentification." });
+      try {
+            const target = await loadManageableTarget(req, res);
+            if (!target) return;
+            if (!(await resetTwoFactor(target.id)))
+                  return res.status(400).json({ error: "Ce compte n'a pas de double authentification." });
+            disconnectUser(req.app.get("io"), target.id, "2fa_reset");
+            await logAdminAction(req, "auth.2fa.reset", target.id, { ref: target.ref });
+            await alertPrivileged("Double authentification réinitialisée", `La double authentification de ${target.ref} a été retirée par ${req.user.ref}.`);
+            sendPushToUser(target.id, {
+                  title: "Double authentification retirée",
+                  body: "Un développeur a retiré votre double authentification. Si vous ne l'avez pas demandé, prévenez l'équipe.",
+                  tag: "two-factor",
+                  url: "/profile",
+                  type: "security",
+            }).catch(() => {});
+            res.json({ success: true });
+      } catch (err) {
+            console.error("ERREUR RESET 2FA:", err.message);
+            res.status(500).json({ error: "Erreur serveur." });
+      }
+});
+
 router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requireFreshCode, async (req, res) => {
       if (req.params.id === req.user.id)
             return res
@@ -299,7 +330,7 @@ router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requ
       try {
             const target = await loadManageableTarget(req, res);
             if (!target) return;
-            await db.query("DELETE FROM users WHERE id=$1", [target.id]);
+            await eraseAccount(target.id);
             disconnectUser(req.app.get("io"), target.id, "account_deleted");
             await logAdminAction(req, "user.delete", target.id, {
                   ref: target.ref,
@@ -315,7 +346,7 @@ router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requ
 router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrade", "user"), requireFreshCode, async (req, res) => {
       try {
             const { rows } = await db.query(
-                  "SELECT id, role FROM users WHERE id = $1",
+                  "SELECT id, role FROM users WHERE id = $1 AND deleted_at IS NULL",
                   [req.params.id],
             );
             if (!rows.length)
@@ -471,7 +502,7 @@ router.get("/invitations", auth, requirePermission("user:list", "user"), validat
       }
 });
 
-router.delete("/invitations/:id", auth, requirePermission("user:delete", "user"), async (req, res) => {
+router.delete("/invitations/:id", auth, requirePermission("user:inviteCreate", "user"), async (req, res) => {
       try {
             await db.query("DELETE FROM invitations WHERE id=$1", [
                   req.params.id,

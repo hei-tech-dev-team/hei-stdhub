@@ -20,7 +20,7 @@ const router = express.Router();
 
 const { limiter, byUser } = require("../services/rateLimit");
 
-const reactionsLimiter = limiter({ name: "reactions", windowMs: 60 * 1000, max: 30 });
+const reactionsLimiter = limiter({ name: "reactions", windowMs: 60 * 1000, max: 30, keyGenerator: byUser });
 
 const uploadLimiter = limiter({
   name: "chat-upload",
@@ -137,7 +137,7 @@ router.get("/search", auth, requirePermission("user:read", "user"), validate({ q
     const { rows } = await db.query(
       `SELECT id, ref, pseudo, role, avatar
        FROM users
-       WHERE id != $1
+       WHERE id != $1 AND deactivated_at IS NULL
          AND (pseudo ILIKE $2 OR ref ILIKE $2)
        ORDER BY pseudo
        LIMIT 10`,
@@ -154,7 +154,10 @@ router.get("/contacts", auth, requirePermission("user:read", "user"), validate({
   try {
     const { q, limit, offset } = req.query;
     const params = [req.user.id];
-    let whereClause = "WHERE id != $1";
+    // A hidden or erased member stays listed for those who already have a conversation with them.
+    let whereClause = `WHERE id != $1 AND (deactivated_at IS NULL OR EXISTS (
+      SELECT 1 FROM messages m WHERE NOT m.is_global
+        AND ((m.sender_id = $1 AND m.receiver_id = users.id) OR (m.sender_id = users.id AND m.receiver_id = $1))))`;
     if (q) {
       params.push(`%${q}%`);
       whereClause += ` AND (pseudo ILIKE $${params.length} OR ref ILIKE $${params.length})`;
@@ -305,6 +308,9 @@ router.post("/", auth, requirePermission("message:send", "message"), validate({ 
     return res.status(400).json({ error: "Pièce jointe invalide." });
 
   try {
+    if (!is_global && (await db.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NOT NULL", [receiver_id])).rowCount)
+      return res.status(400).json({ error: "Ce compte a été supprimé." });
+
     // A reply may only reference a message the sender is allowed to see:
     // a global message, or one from the current conversation.
     let replyId = null;
@@ -521,7 +527,7 @@ const emitToConversation = (io, msg, event, payload) => {
 };
 
 // add reaction to a message (toggle)
-router.post("/:id/reactions", reactionsLimiter, auth, requirePermission("message:react", "message"), validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
+router.post("/:id/reactions", auth, requirePermission("message:react", "message"), reactionsLimiter, validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
   const messageId = req.params.id;
   const { emoji } = req.body;
   const userId = req.user.id;

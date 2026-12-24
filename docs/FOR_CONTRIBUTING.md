@@ -114,7 +114,7 @@ Every PR runs these workflows; all must be green before merging:
   - frontend: lint, typecheck when `tsconfig.json` exists, tests, build;
   - e2e: Playwright, enabled automatically once `e2e/playwright.config.*` exists.
 - **Security** (`security.yml`): gitleaks secret scan, a check that no `.env*` file is tracked, and `npm audit --omit=dev --audit-level=high`.
-- **CD** (`cd.yml`): after green CI on `main`, runs migrations (once they exist) and triggers the backend deploy hook.
+- **CD** (`cd.yml`): after green CI on `main`, runs migrations (once they exist) and triggers the backend deploy hook, once a reviewer approves (see `FOR_OPS.md`, "Release to production").
 
 `keep-alive.yml` is a scheduled health ping, unrelated to PRs.
 

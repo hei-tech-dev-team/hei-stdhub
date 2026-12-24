@@ -1,7 +1,7 @@
 const crypto = require("crypto");
 const db = require("../db");
 const { encrypt, decrypt } = require("./crypto");
-const { twoFactorColumn } = require("./twoFactor");
+const { twoFactorColumn, disable: removeTwoFactor } = require("./twoFactor");
 const {
   REFRESH_TOKEN_TTL_DAYS,
   REFRESH_REUSE_GRACE_SECONDS,
@@ -68,6 +68,7 @@ const buildUser = (row) => ({
   avatar: row.avatar || null,
   token_version: row.token_version,
   must_change_password: Boolean(row.must_change_password),
+  deletion_at: row.deletion_at ?? null,
   two_factor: Boolean(row.two_factor),
   two_factor_at: row.two_factor_at ?? null,
 });
@@ -83,6 +84,7 @@ const publicUser = (user) => ({
   ues: user.ues || [],
   avatar: user.avatar || null,
   two_factor: Boolean(user.two_factor),
+  deletion_at: user.deletion_at ?? null,
 });
 
 // twoFactor: the second factor was just checked (login, enrollment).
@@ -156,7 +158,7 @@ const rotateSession = async ({ refreshToken, csrfToken, req, io }) => {
               s.revoked_at,
               u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
               COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
-              u.token_version, u.must_change_password, ${twoFactorColumn("u")}
+              u.token_version, u.must_change_password, u.deletion_at, ${twoFactorColumn("u")}
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.refresh_token = $1 OR s.previous_refresh_token = $1
@@ -364,6 +366,23 @@ const revokeUserSessions = async (
   return { sessionIds: rows.map((row) => row.id), tokenVersion };
 };
 
+/** Removes the second factor of a member who lost it and closes their sessions. False when there is none. */
+const resetTwoFactor = async (userId) => {
+  const client = await db.pool.connect();
+  try {
+    await client.query("BEGIN");
+    const removed = await removeTwoFactor(client, userId);
+    if (removed) await revokeUserSessions(userId, "2fa_reset", { client });
+    await client.query("COMMIT");
+    return removed;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
 const disconnectUser = (io, userId, reason, emit = true) => {
   if (!io) return;
   const room = `user:${userId}`;
@@ -421,7 +440,7 @@ const verifySession = async (sid, userId) => {
             s.two_factor_at,
             u.id, u.ref, u.nom, u.prenom, u.email, u.pseudo, u.role,
             COALESCE(u.ues, '{}') AS ues, u.avatar, u.first_login,
-            u.token_version, u.must_change_password, ${twoFactorColumn("u")}
+            u.token_version, u.must_change_password, u.deletion_at, ${twoFactorColumn("u")}
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.id = $1 AND s.user_id = $2
@@ -454,6 +473,7 @@ const cleanupSessions = async () => {
 
 module.exports = {
   markTwoFactor,
+  resetTwoFactor,
   hashToken,
   publicUser,
   createSession,
