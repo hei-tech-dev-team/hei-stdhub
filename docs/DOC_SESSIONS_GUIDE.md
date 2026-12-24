@@ -101,6 +101,12 @@ A role change revokes all of the target's sessions and increments
 `users.token_version`. An administrator cannot modify a `developer` account or
 assign that role; only a `developer` can.
 
+## New device alert (#182)
+
+After a login, the `hei_device` cookie (HttpOnly, one year) keeps a keyed digest of the account.
+A login from a browser without it sends the member an in-app and push notification. A password
+change makes every other browser "new" again. No email yet: it waits for #142.
+
 ## Session lifecycle
 
 | Action | Server effect | Cookie | Sockets |

@@ -5,7 +5,7 @@ const { ipKeyGenerator } = require("express-rate-limit");
 const { limiter } = require("../services/rateLimit");
 const { logAdminAction } = require("../services/auditLog");
 const db = require("../db");
-const { emailLookup, codeLookup, openRow, USER_FIELDS, sealUser } = require("../services/crypto");
+const { emailLookup, codeLookup, lookup, openRow, USER_FIELDS, sealUser } = require("../services/crypto");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
 const { validate, z, str, text, email } = require("../middleware/validate");
@@ -32,7 +32,9 @@ const {
 const {
   ACCESS_TOKEN_TTL_SECONDS,
   REFRESH_COOKIE_NAME,
+  DEVICE_COOKIE_NAME,
   cookieOptions,
+  deviceCookieOptions,
   clearCookieOptions,
 } = require("../config/auth");
 
@@ -87,11 +89,23 @@ const checkOrigin = (req) => {
 
 const clientKey = (req) => ipKeyGenerator(req.clientIp || req.ip);
 
+// The cookie holds one keyed digest per account, so it cannot be forged and names nobody. The
+// token version makes every browser "new" again after a password change.
+const MAX_REMEMBERED_ACCOUNTS = 5;
+/** Marks this browser as used by the account. False when it was not already. */
+const rememberDevice = (req, res, user) => {
+  const digest = lookup(`device:${user.id}:${user.token_version ?? 0}`);
+  const seen = (parseCookies(req.headers.cookie)[DEVICE_COOKIE_NAME] || "").split(".").filter(Boolean);
+  const kept = [digest, ...seen.filter((d) => d !== digest)].slice(0, MAX_REMEMBERED_ACCOUNTS);
+  res.cookie(DEVICE_COOKIE_NAME, kept.join("."), deviceCookieOptions());
+  return seen.includes(digest);
+};
+
 const issueSession = async (
   req,
   res,
   user,
-  { status = 200, extra = {}, client, twoFactor = false } = {},
+  { status = 200, extra = {}, client, twoFactor = false, alertNewDevice = false } = {},
 ) => {
   const session = await createSession({
     user,
@@ -101,6 +115,15 @@ const issueSession = async (
     twoFactor,
   });
   res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
+  const known = rememberDevice(req, res, user);
+  if (alertNewDevice && !known)
+    sendPushToUser(user.id, {
+      title: "Connexion depuis un nouvel appareil",
+      body: "Si ce n'était pas vous, changez votre mot de passe : tous vos autres appareils seront déconnectés.",
+      tag: "new-device",
+      url: "/profile",
+      type: "security",
+    }).catch(() => {});
   res.set("Cache-Control", "no-store");
   return res.status(status).json({
     token: signAccessToken({
@@ -448,6 +471,7 @@ const completeLogin = async (req, res, user) => {
   return issueSession(req, res, user, {
     // Reached with a second factor only through /2fa/verify.
     twoFactor: user.two_factor,
+    alertNewDevice: !user.first_login,
     extra: {
       first_login: user.first_login,
       must_change_password: user.must_change_password,
@@ -775,7 +799,9 @@ router.post("/forgot-password/send-email", validate({ body: { email: recoveryEma
       [emailLookup(email)],
     );
 
-    if (!rows.length) return res.json(genericForgotPasswordResponse);
+    // Answered now: waiting for the mail server would reveal the account (M-02).
+    res.json(genericForgotPasswordResponse);
+    if (!rows.length) return;
 
     const user = openRow(rows[0], USER_FIELDS);
     const token = crypto.randomBytes(32).toString("hex");
@@ -792,11 +818,9 @@ router.post("/forgot-password/send-email", validate({ body: { email: recoveryEma
     );
 
     await sendPasswordResetEmail({ user, token });
-
-    res.json(genericForgotPasswordResponse);
   } catch (err) {
     console.error("ERREUR /auth/forgot-password:", err);
-    res.status(500).json({ error: "Erreur serveur." });
+    if (!res.headersSent) res.status(500).json({ error: "Erreur serveur." });
   }
 });
 
@@ -833,8 +857,8 @@ router.post("/forgot-password", validate({ body: { email: recoveryEmail("Email r
       [emailLookup(email)],
     );
 
-    const generic = { message: "Si un compte existe, un code vous sera envoyé." };
-    if (!rows.length) return res.json(generic);
+    res.json({ message: "Si un compte existe, un code vous sera envoyé." });
+    if (!rows.length) return;
 
     const user = openRow(rows[0], USER_FIELDS);
     const code = generateResetCode();
@@ -855,11 +879,9 @@ router.post("/forgot-password", validate({ body: { email: recoveryEmail("Email r
       tag: `reset-${user.id}`,
       type: "reset-code",
     }).catch((err) => console.error("sendPushToUser error (auth):", err?.message));
-
-    res.json(generic);
   } catch (err) {
     console.error("forgot-password error:", err?.message || err);
-    res.status(500).json({ error: "Erreur serveur." });
+    if (!res.headersSent) res.status(500).json({ error: "Erreur serveur." });
   }
 });
 
@@ -1111,6 +1133,7 @@ router.patch("/password", auth, requirePermission("user:edit", "user"), validate
     }
 
     res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
+    rememberDevice(req, res, user);
     res.set("Cache-Control", "no-store");
     disconnectUser(
       req.app.get("io"),

@@ -40,6 +40,10 @@ const cookieOptions = () => ({
   maxAge: REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
 });
 
+// Remembers which accounts already signed in from this browser (#182).
+const DEVICE_COOKIE_NAME = "hei_device";
+const deviceCookieOptions = () => ({ ...cookieOptions(), maxAge: 365 * 24 * 60 * 60 * 1000 });
+
 const clearCookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
@@ -61,5 +65,7 @@ module.exports = {
   DEV_SESSION_TTL_HOURS,
   DEV_SESSION_IDLE_MINUTES,
   cookieOptions,
+  DEVICE_COOKIE_NAME,
+  deviceCookieOptions,
   clearCookieOptions,
 };
