@@ -13,25 +13,13 @@ async function main() {
   const ref = values.ref.trim().toUpperCase();
 
   const db = require("../db");
-  const { disable } = require("../services/twoFactor");
-  const { revokeUserSessions } = require("../services/sessionService");
+  const { resetTwoFactor } = require("../services/sessionService");
   const { logAdminAction } = require("../services/auditLog");
   const { alertPrivileged } = require("../services/notificationService");
 
   const { rows } = await db.query("SELECT id FROM users WHERE ref = $1", [ref]);
   if (!rows[0]) throw new Error(`No account ${ref}`);
-  const client = await db.pool.connect();
-  try {
-    await client.query("BEGIN");
-    if (!(await disable(client, rows[0].id))) throw new Error(`${ref} has no second factor`);
-    await revokeUserSessions(rows[0].id, "2fa_reset", { client });
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw err;
-  } finally {
-    client.release();
-  }
+  if (!(await resetTwoFactor(rows[0].id))) throw new Error(`${ref} has no second factor`);
   await logAdminAction({}, "auth.2fa.reset", rows[0].id, { source: "script" });
   await alertPrivileged("Double authentification réinitialisée", `La double authentification de ${ref} a été retirée depuis le serveur.`);
   console.log(`Second factor of ${ref} removed, sessions closed.`);

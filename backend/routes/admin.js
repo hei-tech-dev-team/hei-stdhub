@@ -13,7 +13,10 @@ const { limiter, byUser } = require("../services/rateLimit");
 const {
       revokeUserSessions,
       disconnectUser,
+      resetTwoFactor,
 } = require("../services/sessionService");
+const { twoFactorColumn } = require("../services/twoFactor");
+const { alertPrivileged, sendPushToUser } = require("../services/notificationService");
 
 const router = express.Router();
 
@@ -113,7 +116,7 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
 
             let countQuery = "SELECT COUNT(*) FROM users WHERE 1=1";
             let query = `
-                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at 
+                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at, ${twoFactorColumn("users")}
                   FROM users
                   WHERE 1=1
             `;
@@ -285,6 +288,33 @@ router.patch("/users/:id/suspension", auth, requirePermission("user:manage", "us
             res.json(updated);
       } catch (err) {
             console.error("ERREUR SUSPENSION:", err.message);
+            res.status(500).json({ error: "Erreur serveur." });
+      }
+});
+
+// For a member who lost their phone and recovery codes (#181). They sign in with their password,
+// then enroll again.
+router.delete("/users/:id/two-factor", auth, requirePermission("user:twoFactorReset", "user"), requireFreshCode, async (req, res) => {
+      if (req.params.id === req.user.id)
+            return res.status(403).json({ error: "Un autre développeur doit réinitialiser votre double authentification." });
+      try {
+            const target = await loadManageableTarget(req, res);
+            if (!target) return;
+            if (!(await resetTwoFactor(target.id)))
+                  return res.status(400).json({ error: "Ce compte n'a pas de double authentification." });
+            disconnectUser(req.app.get("io"), target.id, "2fa_reset");
+            await logAdminAction(req, "auth.2fa.reset", target.id, { ref: target.ref });
+            await alertPrivileged("Double authentification réinitialisée", `La double authentification de ${target.ref} a été retirée par ${req.user.ref}.`);
+            sendPushToUser(target.id, {
+                  title: "Double authentification retirée",
+                  body: "Un développeur a retiré votre double authentification. Si vous ne l'avez pas demandé, prévenez l'équipe.",
+                  tag: "two-factor",
+                  url: "/profile",
+                  type: "security",
+            }).catch(() => {});
+            res.json({ success: true });
+      } catch (err) {
+            console.error("ERREUR RESET 2FA:", err.message);
             res.status(500).json({ error: "Erreur serveur." });
       }
 });

@@ -412,6 +412,8 @@ still has its old value — rotate it, do not bypass the guard.
 cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run reset-2fa -- --ref ADMIN001
 ```
 
+A developer can do the same from the admin page (key button), except for their own account.
+
 It closes their sessions and is recorded in `admin_audit_log`. They log in with
 their password and enroll again.
 
