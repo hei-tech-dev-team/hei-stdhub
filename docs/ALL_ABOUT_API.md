@@ -286,6 +286,12 @@ go to each user's own room and clients refetch via REST.
 | GET | `/invitations?limit=&offset=` | Yes | admin | List invitations (max 200) |
 | DELETE | `/invitations/:id` | Yes | admin | Delete invitation |
 
+### Account (`/api/account`) (#183)
+
+| Method | Endpoint | Auth | Description |
+|--------|----------|------|-------------|
+| POST | `/api/account/export` | Yes | The member's own data as a JSON file. Body: `{ "password" }`, plus a fresh 2FA code when enrolled. 5 per hour |
+
 ### Push Notifications (`/api/push`)
 
 | Method | Path | Auth | Role | Description |

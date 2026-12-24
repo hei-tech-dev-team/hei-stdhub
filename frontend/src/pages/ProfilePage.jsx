@@ -4,6 +4,7 @@ import api from "../api/axios";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
 import TwoFactorCard from "../components/profile/TwoFactorCard";
+import DataExportCard from "../components/profile/DataExportCard";
 import ReportSettingsCard from "../components/reports/ReportSettingsCard";
 import { subscribeToPush, unsubscribeFromPush, isSubscribedToPush } from "../push";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -472,6 +473,13 @@ export default function ProfilePage() {
               style={{ transitionDelay: "280ms" }}
             >
               <ReportSettingsCard />
+            </div>
+
+            <div
+              className={`transition-all duration-500 ${visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"}`}
+              style={{ transitionDelay: "290ms" }}
+            >
+              <DataExportCard />
             </div>
 
             <div

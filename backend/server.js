@@ -160,6 +160,7 @@ app.use("/api/admin", require("./routes/admin"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/dev/reports", require("./routes/devReports"));
 app.use("/api/posts", require("./routes/post"));
+app.use("/api/account", require("./routes/account"));
 
 // Health check endpoint
 app.get("/api/health", (req, res) =>
