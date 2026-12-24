@@ -131,7 +131,15 @@ psql "$DATABASE_URL_DIRECT" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
 # First admin account (password read from stdin, never in shell history).
 # DATA_KEY must be the production one, or the account's email cannot be read.
 cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run create-admin
+
+# Developer accounts: same options with --ref DEV001. This is the only way to get
+# one, 3 at most (MAX_DEV_ACCOUNTS). Every admin and developer is told in the app.
+cd backend && DATABASE_URL="$DATABASE_URL_DIRECT" DATA_KEY="..." npm run create-dev
 ```
+
+`admin_audit_log` is append-only: a trigger refuses UPDATE, DELETE and TRUNCATE. The
+database owner can still remove the trigger, so the database password stays critical.
+Every request by a developer that is not a GET is recorded as `dev.request`.
 
 
 Neon Free scales the compute to zero when idle: the keep-alive ping hits
@@ -167,9 +175,23 @@ cd frontend
 npm run build
 # Deploy dist/ to Vercel (auto-deploys from git)
 # frontend/vercel.json handles SPA rewrites (except /api/*) and security headers.
-# Its CSP lists the API origin (https://stdhub-zcfb.onrender.com): change it together
-# with VITE_API_URL / API_URL if the API moves.
+# Its CSP lists the API origins (production and preproduction): change them together
+# with VITE_API_URL / API_URL if an API moves.
 ```
+
+**Preproduction** (#192) runs the `dev` branch, with its own data and secrets:
+
+| | Production (`main`) | Preproduction (`dev`) |
+|---|---|---|
+| Site | hei-stdhub.vercel.app | preprod-stdhub-dev.vercel.app |
+| API (Render) | stdhub-zcfb.onrender.com | hei-stdhub-preprod.onrender.com |
+| Neon project | `hei-stdhub` | `hei-stdhub-preprod` |
+
+On Vercel, `API_URL`, `VITE_API_URL` and `AUTH_PROXY_SECRET` have one value for Production and
+another for Preview: every preview uses the preproduction API, never production. That API only
+accepts calls from the `dev` site (`CLIENT_URL`), so other previews show the pages but cannot
+sign in fully. Run a new migration on `hei-stdhub-preprod` before merging it into `dev`. Fake
+data only.
 
 Set **Root Directory** to `frontend` in the Vercel project settings. This is
 required for the `api/auth/[...path].js` serverless function to be discovered.

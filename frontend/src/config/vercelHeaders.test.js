@@ -4,17 +4,21 @@ import fs from "node:fs";
 
 // Static on purpose: Vercel Git builds do not evaluate computed values in vercel.mjs.
 const config = JSON.parse(fs.readFileSync(new URL("../../vercel.json", import.meta.url), "utf8"));
-const API_ORIGIN = "https://stdhub-zcfb.onrender.com"; // must match VITE_API_URL on Vercel
+// Production, then preproduction (#192): must match VITE_API_URL on Vercel
+const API_HOSTS = ["stdhub-zcfb.onrender.com", "hei-stdhub-preprod.onrender.com"];
 
 const allPaths = config.headers.find((h) => h.source === "/(.*)").headers;
 const csp = allPaths.find((h) => h.key === "Content-Security-Policy").value;
 const directive = (name) => csp.split("; ").find((d) => d.startsWith(`${name} `));
 
 describe("Vercel security headers (#141)", () => {
-  it("keeps scripts strict and lets the app reach only its API", () => {
+  it("keeps scripts strict and lets the app reach only its APIs", () => {
     expect(directive("script-src")).to.equal("script-src 'self'");
     expect(csp).not.to.match(/script-src[^;]*unsafe/);
-    expect(directive("connect-src")).to.include(`${API_ORIGIN} wss://stdhub-zcfb.onrender.com`);
+    const apis = API_HOSTS.map((host) => `https://${host} wss://${host}`).join(" ");
+    expect(directive("connect-src")).to.equal(`connect-src 'self' ${apis} https://res.cloudinary.com`);
+    // The service worker refetches fonts under connect-src, so they must be ours.
+    expect(directive("font-src")).to.equal("font-src 'self'");
     expect(directive("frame-ancestors")).to.equal("frame-ancestors 'none'");
     expect(directive("object-src")).to.equal("object-src 'none'");
   });

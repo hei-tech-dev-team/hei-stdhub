@@ -3,6 +3,7 @@ const express = require("express");
 const db = require("../db");
 const auth = require("../middleware/auth");
 const requirePermission = require("../middleware/requirePermission");
+const requireFreshCode = require("../middleware/requireFreshCode");
 const { validate, z, str, text, email, count, page } = require("../middleware/validate");
 const { LIMITS } = require("../../shared/limits");
 const { logAdminAction } = require("../services/auditLog");
@@ -112,7 +113,7 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
 
             let countQuery = "SELECT COUNT(*) FROM users WHERE 1=1";
             let query = `
-                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at 
+                  SELECT id, ref, nom, prenom, email, pseudo, role, COALESCE(ues, '{}') AS ues, created_at, suspended_at 
                   FROM users
                   WHERE 1=1
             `;
@@ -151,7 +152,7 @@ router.get("/users", auth, requirePermission("user:list", "user"), validate({ qu
       }
 });
 
-router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), validate({ body: { role } }), async (req, res) => {
+router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), validate({ body: { role } }), requireFreshCode, async (req, res) => {
       const { role } = req.body;
       if (req.params.id === req.user.id)
             return res.status(403).json({ error: "Impossible de modifier votre propre rôle." });
@@ -208,7 +209,7 @@ router.patch("/users/:id/role", auth, requirePermission("user:manage", "user"), 
       }
 });
 
-router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"), validate({ body: { email: email("Email invalide.") } }), async (req, res) => {
+router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"), validate({ body: { email: email("Email invalide.") } }), requireFreshCode, async (req, res) => {
       const { email: newEmail } = req.body;
       try {
             const target = await loadManageableTarget(req, res);
@@ -248,7 +249,47 @@ router.patch("/users/:id/email", auth, requirePermission("user:manage", "user"),
       }
 });
 
-router.delete("/users/:id", auth, requirePermission("user:delete", "user"), async (req, res) => {
+// Suspending closes every session and ends push notifications; the account and its content stay (#183).
+router.patch("/users/:id/suspension", auth, requirePermission("user:manage", "user"), validate({ body: { suspended: z.boolean({ error: "Champ requis." }) } }), requireFreshCode, async (req, res) => {
+      const { suspended } = req.body;
+      if (req.params.id === req.user.id)
+            return res.status(403).json({ error: "Impossible de suspendre votre propre compte." });
+      try {
+            const target = await loadManageableTarget(req, res);
+            if (!target) return;
+            const client = await db.pool.connect();
+            let updated;
+            try {
+                  await client.query("BEGIN");
+                  const { rows } = await client.query(
+                        `UPDATE users SET suspended_at = CASE WHEN $1 THEN COALESCE(suspended_at, NOW()) END
+                         WHERE id=$2
+                         RETURNING id, ref, suspended_at`,
+                        [suspended, target.id],
+                  );
+                  updated = rows[0];
+                  if (suspended) {
+                        // The new token version also stops a login that is waiting for its 2FA code.
+                        await revokeUserSessions(target.id, "suspended", { client });
+                        await client.query("DELETE FROM push_subscriptions WHERE user_id=$1", [target.id]);
+                  }
+                  await client.query("COMMIT");
+            } catch (err) {
+                  await client.query("ROLLBACK").catch(() => {});
+                  throw err;
+            } finally {
+                  client.release();
+            }
+            if (suspended) disconnectUser(req.app.get("io"), target.id, "suspended");
+            await logAdminAction(req, suspended ? "user.suspend" : "user.unsuspend", target.id, { ref: target.ref });
+            res.json(updated);
+      } catch (err) {
+            console.error("ERREUR SUSPENSION:", err.message);
+            res.status(500).json({ error: "Erreur serveur." });
+      }
+});
+
+router.delete("/users/:id", auth, requirePermission("user:delete", "user"), requireFreshCode, async (req, res) => {
       if (req.params.id === req.user.id)
             return res
                   .status(400)
@@ -271,7 +312,7 @@ router.delete("/users/:id", auth, requirePermission("user:delete", "user"), asyn
       }
 });
 
-router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrade", "user"), async (req, res) => {
+router.patch("/users/:id/role-upgrade", auth, requirePermission("user:roleUpgrade", "user"), requireFreshCode, async (req, res) => {
       try {
             const { rows } = await db.query(
                   "SELECT id, role FROM users WHERE id = $1",

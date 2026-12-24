@@ -101,6 +101,19 @@ A role change revokes all of the target's sessions and increments
 `users.token_version`. An administrator cannot modify a `developer` account or
 assign that role; only a `developer` can.
 
+## Suspended accounts (#183)
+
+An admin or a developer can suspend an account from the admin page
+(`PATCH /api/admin/users/:id/suspension`, fresh 2FA code). Its sessions and push subscriptions
+end at once, and a login gets the same answer as a wrong password. Nothing is deleted, and it
+can be undone. Only a developer can suspend an admin or a developer.
+
+## New device alert (#182)
+
+After a login, the `hei_device` cookie (HttpOnly, one year) keeps a keyed digest of the account.
+A login from a browser without it sends the member an in-app and push notification. A password
+change makes every other browser "new" again. No email yet: it waits for #142.
+
 ## Session lifecycle
 
 | Action | Server effect | Cookie | Sockets |
@@ -122,6 +135,9 @@ assign that role; only a `developer` can.
 A session has an **absolute lifetime of 30 days**: rotation does not extend
 `expires_at`. A user must therefore log in again at least once every 30 days.
 
+Developer sessions are shorter (#131): 8 hours at most, and 30 minutes without a
+refresh. An open tab refreshes on its own, so it counts as activity.
+
 ### Second factor (#181)
 
 Codes from an authenticator app (RFC 6238: SHA-1, 6 digits, 30 seconds), in
@@ -136,6 +152,12 @@ Codes from an authenticator app (RFC 6238: SHA-1, 6 digits, 30 seconds), in
   (`shared/permissions.js`) treats them as students, on routes and sockets.
   Refused requests answer 403 with `code: "TWO_FACTOR_REQUIRED"`.
 - A password reset does not turn it off.
+- **Sensitive actions** (#131): changing a role or an email, deleting an account,
+  revealing an anonymous author. The session must have proved a code in the last
+  5 minutes (`sessions.two_factor_at`), or the API answers 403 with
+  `code: "STEP_UP_REQUIRED"`. The site then asks for a code
+  (`StepUpDialog.jsx`) and sends the request again. For a new sensitive route,
+  add `requireFreshCode` after `requirePermission`.
 
 In tests, sign in with `loginAs(ref)` from `backend/test/helpers/login.js`.
 Locally, turn it on once for `ADMIN001` and `DEV001` after loading the seed.
@@ -155,6 +177,7 @@ a simple race between tabs would revoke the session.
 | `POST` | `/api/auth/2fa/verify` | Challenge | No | `{ challenge, code }`: finishes the login, same answer as a login. |
 | `POST` | `/api/auth/2fa/setup` | Bearer | No | `{ password, code? }`: returns `secret`, `otpauth_url` and a signed `setup` token; saves nothing. `code` is needed when it is already on. |
 | `POST` | `/api/auth/2fa/enable` | Bearer | No | `{ setup, code }`: turns it on, returns `recovery_codes` and a new session. |
+| `POST` | `/api/auth/2fa/step-up` | Bearer | No | `{ code }`: allows sensitive actions from this session for 5 minutes. |
 | `POST` | `/api/auth/2fa/recovery-codes` | Bearer | No | `{ code }`: replaces the 10 recovery codes. |
 | `POST` | `/api/auth/2fa/disable` | Bearer | No | `{ code }`: turns it off. Refused to admins and developers. |
 | `POST` | `/api/auth/register` | Invitation or admin | No | Creates the account and a session. |
@@ -187,6 +210,7 @@ Defined in `backend/db/schema.sql`. Column names never say how a value is stored
 | `token_version` | Version expected at creation time. |
 | `user_agent`, `ip` | Context shown in the session list, encrypted with `DATA_KEY`. |
 | `created_at`, `last_used_at`, `expires_at` | Lifecycle. |
+| `two_factor_at` | Last time this session proved its second factor. |
 | `revoked_at`, `revoked_reason` | Revocation and cause (`reuse`, `logout`, `logout_all`, `password_change`, `password_reset`, `role_change`, `email_change`, `expired`, `version`, `limit`, `2fa_enabled`, `2fa_reset`). |
 
 Indexes: `(user_id) WHERE revoked_at IS NULL`, `expires_at`, `revoked_at`,

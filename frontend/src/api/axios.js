@@ -1,6 +1,7 @@
 import axios from "axios";
 import { getAccessToken } from "./tokenStore";
 import { refreshAccessToken, clearAuth } from "./session";
+import { requestStepUp } from "./stepUp";
 
 const getApiBaseUrl = () => {
   const configuredUrl = import.meta.env.VITE_API_URL || "http://localhost:3001";
@@ -103,6 +104,12 @@ api.interceptors.response.use(
       window.location.pathname !== "/profile"
     ) {
       window.location.href = "/profile?2fa=required";
+    }
+
+    // Sensitive action: ask for a fresh 2FA code, then send it again (#131).
+    if (status === 403 && err.response?.data?.code === "STEP_UP_REQUIRED" && !config.__stepUp) {
+      config.__stepUp = true;
+      if (await requestStepUp()) return api.request(config);
     }
 
     if (status === 401 && !isAuthRoute && !config?.__authRetried) {

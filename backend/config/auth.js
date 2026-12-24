@@ -28,6 +28,10 @@ const SESSION_RETENTION_DAYS = parseInt(
   10,
 );
 
+// Developer sessions are shorter (#131). An open tab refreshes, so it counts as activity.
+const DEV_SESSION_TTL_HOURS = 8;
+const DEV_SESSION_IDLE_MINUTES = 30;
+
 const cookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === "production",
@@ -35,6 +39,10 @@ const cookieOptions = () => ({
   path: REFRESH_COOKIE_PATH,
   maxAge: REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
 });
+
+// Remembers which accounts already signed in from this browser (#182).
+const DEVICE_COOKIE_NAME = "hei_device";
+const deviceCookieOptions = () => ({ ...cookieOptions(), maxAge: 365 * 24 * 60 * 60 * 1000 });
 
 const clearCookieOptions = () => ({
   httpOnly: true,
@@ -54,6 +62,10 @@ module.exports = {
   REFRESH_COOKIE_PATH,
   MAX_SESSIONS_PER_USER,
   SESSION_RETENTION_DAYS,
+  DEV_SESSION_TTL_HOURS,
+  DEV_SESSION_IDLE_MINUTES,
   cookieOptions,
+  DEVICE_COOKIE_NAME,
+  deviceCookieOptions,
   clearCookieOptions,
 };

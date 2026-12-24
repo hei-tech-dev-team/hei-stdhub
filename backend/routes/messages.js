@@ -52,15 +52,16 @@ const privateMessageLimiter = limiter({
 });
 
 // [FILE:name:url:type:size] attachments may only point at our own uploads:
-// Cloudinary over https or this API's /uploads (#139). The frontend filters
-// too, but other clients read the same content.
+// our Cloudinary cloud over https or this API's /uploads (#139). The frontend
+// filters too, but it does not know our cloud name.
 const isTrustedAttachmentUrl = (raw) => {
   if (raw.startsWith("/uploads/")) return true;
   const api = process.env.PUBLIC_API_URL;
   if (api && raw.startsWith(`${api.replace(/\/$/, "")}/uploads/`)) return true;
   try {
     const url = new URL(raw);
-    return url.protocol === "https:" && url.hostname === "res.cloudinary.com";
+    const cloud = process.env.CLOUDINARY_CLOUD_NAME?.trim();
+    return url.protocol === "https:" && url.host === "res.cloudinary.com" && !!cloud && url.pathname.startsWith(`/${cloud}/`);
   } catch {
     return false;
   }
