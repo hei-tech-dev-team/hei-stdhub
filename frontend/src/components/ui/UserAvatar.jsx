@@ -7,6 +7,8 @@ const SIZES = {
   sm: "w-7 h-7 text-xs",
   md: "w-9 h-9 text-sm",
   lg: "w-10 h-10 text-sm",
+  "12": "w-12 h-12 text-base",
+  "14": "w-14 h-14 text-lg",
   xl: "w-24 h-24 text-3xl",
 };
 

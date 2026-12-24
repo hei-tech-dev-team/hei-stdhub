@@ -4,7 +4,7 @@ import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
-import Avatar from "../components/ui/Avatar";
+import UserAvatar from "../components/ui/UserAvatar";
 import PullToRefreshIndicator from "../components/ui/PullToRefreshIndicator";
 import useSwipeTabs from "../hooks/useSwipeTabs";
 import usePullToRefresh from "../hooks/usePullToRefresh";
@@ -38,13 +38,7 @@ function PingCard({ ping, isSent, onAccept, onRefuse, processingId }) {
     <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden p-4 sm:p-5">
       <div className="flex items-center gap-4">
         <Link to={`/user/${person.ref}`} className="shrink-0">
-          {person.avatar ? (
-            <div className="w-12 h-12 rounded-full overflow-hidden">
-              <img src={person.avatar} alt={person.pseudo} className="w-full h-full object-cover" />
-            </div>
-          ) : (
-            <Avatar name={person.pseudo} size="lg" color="bg-gold" />
-          )}
+          <UserAvatar name={person.pseudo} avatar={person.avatar} size="12" color="bg-gold" />
         </Link>
  
         <div className="flex-1 min-w-0">

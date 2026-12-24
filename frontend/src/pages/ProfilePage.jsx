@@ -3,6 +3,7 @@ import { useAuth } from "../context/AuthContext";
 import api from "../api/axios";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
+import UserAvatar from "../components/ui/UserAvatar";
 import TwoFactorCard from "../components/profile/TwoFactorCard";
 import LeaveAccountCard from "../components/profile/LeaveAccountCard";
 import DataExportCard from "../components/profile/DataExportCard";
@@ -11,7 +12,6 @@ import { subscribeToPush, unsubscribeFromPush, isSubscribedToPush } from "../pus
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCamera,
-  faUser,
   faLock,
   faSave,
   faSpinner,
@@ -310,15 +310,13 @@ export default function ProfilePage() {
             <div className={`card p-5 transition-all duration-500 ${visible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-4"}`}>
               <div className="flex items-center gap-4">
                 <div className="relative shrink-0">
-                  <div className="w-14 h-14 rounded-full bg-surface flex items-center justify-center overflow-hidden">
-                    {loadingAvatar ? (
+                  {loadingAvatar ? (
+                    <div className="w-14 h-14 rounded-full bg-surface flex items-center justify-center">
                       <FontAwesomeIcon icon={faSpinner} className="text-navy/50 animate-spin" />
-                    ) : displayedAvatar ? (
-                      <img src={displayedAvatar} alt="avatar" className="w-full h-full object-cover" />
-                    ) : (
-                      <FontAwesomeIcon icon={faUser} className="text-navy/40" />
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <UserAvatar name={user?.pseudo} avatar={displayedAvatar} size="14" />
+                  )}
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}

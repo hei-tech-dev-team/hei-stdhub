@@ -4,9 +4,9 @@ import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
+import UserAvatar from "../components/ui/UserAvatar";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  faUser,
   faUserGraduate,
   faChalkboardTeacher,
   faUserShield,
@@ -139,13 +139,7 @@ export default function UserProfilePage() {
               }`}
             >
               <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full bg-surface flex items-center justify-center overflow-hidden shrink-0">
-                  {avatarUrl ? (
-                    <img src={avatarUrl} alt="avatar" className="w-full h-full object-cover" />
-                  ) : (
-                    <FontAwesomeIcon icon={faUser} className="text-navy/40" />
-                  )}
-                </div>
+                <UserAvatar name={profile.pseudo} avatar={avatarUrl} size="14" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h1 className="text-navy font-bold text-lg truncate">{profile.pseudo}</h1>
