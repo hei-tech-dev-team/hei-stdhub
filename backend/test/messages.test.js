@@ -168,7 +168,7 @@ describe("MESSAGES — Auth & validation", () => {
       const res = await agent
         .post("/api/messages")
         .set("Authorization", `Bearer ${adminToken}`)
-        .send({ content: "[FILE:test.png:https://res.cloudinary.com/demo/image/upload/test.png:img:1234]", is_global: true });
+        .send({ content: "[FILE:test.png:/uploads/chat/0123456789abcdef0123456789abcdef.png:img:1234]", is_global: true });
       expect(res.status).to.equal(201);
       expect(res.body).to.have.property("id");
       expect(res.body.content).to.include("[FILE:");
