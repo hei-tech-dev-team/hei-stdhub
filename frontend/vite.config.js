@@ -1,33 +1,48 @@
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
-// The RBAC model (`shared/permissions.js`) is CommonJS so the backend can
-// `require()` it, but Vite only executes ESM source files (and its CommonJS
-// interop only covers `node_modules`). This plugin wraps that single shared
-// file in an ESM shim for dev and build, so the React app consumes the very
-// same permission model instead of duplicating it.
+// The shared modules under `shared/` are CommonJS so the backend can
+// `require()` them, but Vite only executes ESM source files (and its CommonJS
+// interop only covers `node_modules`). This plugin wraps them in ESM shims for
+// dev and build, so the React app consumes the very same definitions.
 const sharedPermissionsPath = fileURLToPath(
   new URL("../shared/permissions.js", import.meta.url),
 );
+const sharedLimitsPath = fileURLToPath(
+  new URL("../shared/limits.js", import.meta.url),
+);
 
-function sharedPermissionsPlugin() {
+function sharedModulesPlugin() {
   return {
-    name: "shared-permissions-esm",
+    name: "shared-cjs-esm",
     enforce: "pre",
     transform(code, id) {
-      if (id.split("?")[0] !== sharedPermissionsPath) return null;
-      return {
-        // Prepend on the same line so original line numbers are preserved.
-        // The shared module already declares its exports at top level, so we
-        // only have to re-export them (keep in sync with shared/permissions.js).
-        code:
-          `const module = { exports: {} }; ${code}\n` +
-          "export { can, canOwn, canModerateCommentOnOwnPost, needsTwoFactor, ROLE_RANK };\n" +
-          "export default module.exports;\n",
-        map: null,
-      };
+      const file = id.split("?")[0];
+      if (file === sharedPermissionsPath) {
+        return {
+          // Prepend on the same line so original line numbers are preserved.
+          // The shared module already declares its exports at top level, so we
+          // only have to re-export them (keep in sync with shared/permissions.js).
+          code:
+            `const module = { exports: {} }; ${code}\n` +
+            "export { can, canOwn, canModerateCommentOnOwnPost, needsTwoFactor, ROLE_RANK };\n" +
+            "export default module.exports;\n",
+          map: null,
+        };
+      }
+      if (file === sharedLimitsPath) {
+        return {
+          code:
+            `const module = { exports: {} }; ${code}\n` +
+            "export const LIMITS = module.exports.LIMITS;\n" +
+            "export default module.exports;\n",
+          map: null,
+        };
+      }
+      return null;
     },
   };
 }
@@ -35,7 +50,7 @@ function sharedPermissionsPlugin() {
 export default defineConfig({
   plugins: [
     react(),
-    sharedPermissionsPlugin(),
+    sharedModulesPlugin(),
     VitePWA({
       // `injectManifest` lets us keep custom push/message handlers while
       // Workbox injects the hashed app-shell precache manifest at build time.
@@ -63,6 +78,9 @@ export default defineConfig({
   ],
   define: {
     global: "globalThis",
+    __APP_VERSION__: JSON.stringify(
+      JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version,
+    ),
   },
   server: {
     port: 5173,

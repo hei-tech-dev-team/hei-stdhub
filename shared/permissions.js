@@ -109,22 +109,12 @@ addRoles("suggestion:confirm", ["bde"]); // confirm all & publish the announceme
 addRoles("suggestion:report", ["bde", "admin"]); // generate PDF report
 addRoles("suggestion:author", ["developer"]); // reveal an anonymous author, audited (abuse only)
 
-// ============ SUPPORT TICKET (routes/supportTickets.js) ============
-// Create: any authenticated user
-addMinRole("supportTicket:create", "student");
-// Read/update/respond/delete: developer + admin only (via requirePermission)
-addRoles("supportTicket:read", ["developer", "admin"]);
-addRoles("supportTicket:update", ["developer", "admin"]);
-addRoles("supportTicket:respond", ["developer", "admin"]);
-addRoles("supportTicket:delete", ["developer", "admin"]);
-
-// ============ BUG REPORT (routes/bugReports.js) ============
-// Create: any authenticated user
-addMinRole("bugReport:create", "student");
-// Read/update/delete: developer + admin only (via developerOrAdmin)
-addRoles("bugReport:read", ["developer", "admin"]);
-addRoles("bugReport:update", ["developer", "admin"]);
-addRoles("bugReport:delete", ["developer", "admin"]);
+// ============ REPORTS (routes/reports.js, routes/devReports.js) ============
+// Users only ever read their own reports in the route handlers.
+addMinRole("report:create", "student");
+addMinRole("report:read", "student");
+// The dev console is developer-only; admins never see security reports.
+addRoles("report:manage", ["developer"]);
 
 // ============ PING (routes/pings.js) ============
 // Any authenticated user

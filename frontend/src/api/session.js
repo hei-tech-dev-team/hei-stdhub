@@ -1,5 +1,6 @@
 import authApi from "./authApi";
 import { setSession, getCsrfToken, clearSession } from "./tokenStore";
+import { clearLastErrorId } from "../utils/lastError";
 
 let refreshPromise = null;
 
@@ -36,4 +37,5 @@ export const refreshAccessToken = () => {
 
 export const clearAuth = () => {
   clearSession();
+  clearLastErrorId();
 };
