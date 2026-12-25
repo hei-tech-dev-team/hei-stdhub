@@ -116,6 +116,9 @@ addMinRole("report:read", "student");
 // The dev console is developer-only; admins never see security reports.
 addRoles("report:manage", ["developer"]);
 
+// ============ AUDIT LOG (routes/devAudit.js) ============
+addRoles("audit:read", ["developer"]);
+
 // ============ PING (routes/pings.js) ============
 // Any authenticated user
 addMinRole("ping:send", "student");

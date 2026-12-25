@@ -101,7 +101,7 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   await enableTwoFactor(devPage);
 
   await devPage.getByRole("button", { name: "Plus d'options" }).click();
-  await devPage.getByRole("button", { name: "Console signalements" }).click();
+  await devPage.getByRole("button", { name: "Console dev" }).click();
   await expect(devPage).toHaveURL(/\/dev\/reports$/);
   await expect(
     devPage.getByRole("button", { name: new RegExp(description) }),
@@ -146,6 +146,21 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
     reporterPage.locator("p.whitespace-pre-wrap.break-words", { hasText: staffReply }),
   ).toBeVisible();
   await expect(reporterPage.getByText("En cours").first()).toBeVisible();
+
+  // The developer finds these actions in the audit log (#185).
+  await devPage.getByRole("link", { name: "Journal d'audit" }).click();
+  await expect(devPage).toHaveURL(/\/dev\/audit$/);
+  await expect(devPage.getByRole("cell", { name: "Réponse à un signalement" }).first()).toBeVisible();
+  await devPage.getByLabel("Action").selectOption("auth");
+  await devPage.getByLabel("Faite par").fill("DEV001");
+  await devPage.getByRole("button", { name: "Filtrer" }).click();
+  await expect(devPage.getByRole("cell", { name: "2FA activée" }).first()).toBeVisible();
+  await expect(devPage.getByRole("cell", { name: "Réponse à un signalement" })).toHaveCount(0);
+  const [download] = await Promise.all([
+    devPage.waitForEvent("download"),
+    devPage.getByRole("button", { name: "Exporter en CSV" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("stdhub-audit.csv");
 
   await reporterContext.close();
   await devContext.close();

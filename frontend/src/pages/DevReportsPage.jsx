@@ -6,6 +6,7 @@ import api from "../api/axios";
 import { getSocket } from "../socket";
 import Navbar from "../components/layout/Navbar";
 import Sidebar from "../components/layout/Sidebar";
+import DevNav from "../components/dev/DevNav";
 import AuthedImage from "../components/reports/AuthedImage";
 import { LIMITS } from "../../../shared/limits";
 import {
@@ -163,6 +164,7 @@ export default function DevReportsPage() {
         <Navbar title="Console signalements" />
         <div className="flex-1 overflow-y-auto overflow-x-hidden pb-16 lg:pb-0">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+            <DevNav />
             <div className="mb-4">
               <h1 className="text-xl font-bold text-navy">Signalements</h1>
               <p className="text-sm text-gray-400">Inbox développeur — visible uniquement par les développeurs.</p>

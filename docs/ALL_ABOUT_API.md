@@ -271,6 +271,15 @@ Statuses: `received`, `in_progress`, `resolved`, `closed`; priorities: `low`,
 stored only. Push/socket notifications carry no report content; socket events
 go to each user's own room and clients refetch via REST.
 
+### Audit log (`/api/dev/audit`) (#185)
+
+Developer-only (`audit:read`). Newest first, details and IP decrypted.
+
+| Method | Path | Auth | Role | Description |
+|--------|------|------|------|-------------|
+| GET | `/` | Yes | developer | `?action=&actor=&target=&from=&to=&before=&limit=`. `action=auth` also matches `auth.login.failed`; `actor` and `target` take a reference or an id; dates are ISO; `before` is the id of the last entry received |
+| GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
+
 ### Admin (`/api/admin`)
 
 | Method | Path | Auth | Role | Description |
