@@ -16,6 +16,8 @@ export const ACTION_LABELS = {
   "user.email.update": "Email modifié",
   "user.suspend": "Compte suspendu",
   "user.unsuspend": "Suspension levée",
+  "user.sessions.view": "Sessions consultées",
+  "user.sessions.revoke": "Déconnexion forcée",
   "user.delete": "Compte supprimé par un dev",
   "user.create_privileged": "Compte admin ou dev créé",
   "account.export": "Données téléchargées",

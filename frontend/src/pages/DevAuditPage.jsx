@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import api from "../api/axios";
 import Navbar from "../components/layout/Navbar";
 import Sidebar from "../components/layout/Sidebar";
@@ -21,7 +21,7 @@ function Member({ id, reference, pseudo, none }) {
   if (!reference) return <span className="text-gray-500 break-all">{id}</span>;
   return (
     <>
-      <span className="text-navy font-medium">{reference}</span>
+      <Link to={`/dev/users/${id}`} className="text-navy font-medium underline underline-offset-2">{reference}</Link>
       <span className="block text-gray-500 break-words">{pseudo}</span>
     </>
   );
