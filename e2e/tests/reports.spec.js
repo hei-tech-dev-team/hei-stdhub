@@ -167,6 +167,10 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   await expect(devPage).toHaveURL(/action=auth\.login\.new_device$/);
   await expect(devPage.getByRole("cell", { name: "Connexion d'un nouvel appareil" }).first()).toBeVisible();
 
+  await devPage.getByRole("link", { name: "État" }).click();
+  await expect(devPage.getByText("Base de données")).toBeVisible();
+  await expect(devPage.getByText("Non configuré").first()).toBeVisible();
+
   // Signing a member out everywhere sends them back to the login page.
   await devPage.getByRole("link", { name: "Membres" }).click();
   await devPage.getByLabel("Référence, pseudo ou email exact").fill("STD25001");

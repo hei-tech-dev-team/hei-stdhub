@@ -281,6 +281,12 @@ Developer-only (`audit:read`). Newest first, details and IP decrypted.
 | GET | `/security` | Yes | developer | `?days=` (1 to 30, 7 by default): counts of failed logins, locks, new devices and rate limits, with the accounts and addresses that failed most |
 | GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
 
+### Dashboard (`/api/dev/status`) (#185)
+
+`GET /`, developer-only (`system:read`): API version, commit, uptime and memory; database state and size;
+members, active members and open reports; share of the Neon and Cloudinary quotas. Each part has a
+`state` (`ok`, `off` when not configured, `error`), so one outage does not hide the rest.
+
 ### Members, for developers (`/api/dev/users`) (#185)
 
 Developer-only (`user:sessions`). Search stays on `GET /api/admin/users`.
