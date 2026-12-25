@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import api from "../api/axios";
 import Navbar from "../components/layout/Navbar";
 import Sidebar from "../components/layout/Sidebar";
@@ -27,8 +28,11 @@ function Member({ id, reference, pseudo, none }) {
 }
 
 export default function DevAuditPage() {
-  const [form, setForm] = useState(EMPTY);
-  const [filters, setFilters] = useState(EMPTY);
+  // The security page links here with filters already set.
+  const [search] = useSearchParams();
+  const initial = Object.fromEntries(Object.keys(EMPTY).map((key) => [key, search.get(key) || ""]));
+  const [form, setForm] = useState(initial);
+  const [filters, setFilters] = useState(initial);
   const [entries, setEntries] = useState([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -123,6 +127,7 @@ export default function DevAuditPage() {
                 Action
                 <select {...field("action")}>
                   <option value="">Toutes</option>
+                  {form.action && !ACTION_GROUPS.some(({ value }) => value === form.action) && <option value={form.action}>{ACTION_LABELS[form.action] || form.action}</option>}
                   {ACTION_GROUPS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>

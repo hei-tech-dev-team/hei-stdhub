@@ -278,6 +278,7 @@ Developer-only (`audit:read`). Newest first, details and IP decrypted.
 | Method | Path | Auth | Role | Description |
 |--------|------|------|------|-------------|
 | GET | `/` | Yes | developer | `?action=&actor=&target=&from=&to=&before=&limit=`. `action=auth` also matches `auth.login.failed`; `actor` and `target` take a reference or an id; dates are ISO; `before` is the id of the last entry received |
+| GET | `/security` | Yes | developer | `?days=` (1 to 30, 7 by default): counts of failed logins, locks, new devices and rate limits, with the accounts and addresses that failed most |
 | GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
 
 ### Admin (`/api/admin`)

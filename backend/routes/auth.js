@@ -116,7 +116,8 @@ const issueSession = async (
   });
   res.cookie(REFRESH_COOKIE_NAME, session.refreshToken, cookieOptions());
   const known = rememberDevice(req, res, user);
-  if (alertNewDevice && !known)
+  if (alertNewDevice && !known) {
+    await logAdminAction(req, "auth.login.new_device", user.id);
     sendPushToUser(user.id, {
       title: "Connexion depuis un nouvel appareil",
       body: "Si ce n'était pas vous, changez votre mot de passe : tous vos autres appareils seront déconnectés.",
@@ -124,6 +125,7 @@ const issueSession = async (
       url: "/profile",
       type: "security",
     }).catch(() => {});
+  }
   res.set("Cache-Control", "no-store");
   return res.status(status).json({
     token: signAccessToken({

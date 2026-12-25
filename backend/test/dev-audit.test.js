@@ -1,9 +1,11 @@
 const chai = require("chai");
+const express = require("express");
 const request = require("supertest");
 const app = require("../server");
 const db = require("../db");
 const { SEED_IDS } = require("../db/seed.dev");
 const { logAdminAction } = require("../services/auditLog");
+const { limiter } = require("../services/rateLimit");
 const { loginAs } = require("./helpers/login");
 
 const { expect } = chai;
@@ -23,7 +25,7 @@ describe("AUDIT LOG VIEWER (#185)", function () {
   });
 
   it("is for developers only", async () => {
-    for (const path of ["", "/export"]) {
+    for (const path of ["", "/export", "/security"]) {
       expect((await request(app).get(`/api/dev/audit${path}`)).status).to.equal(401);
       for (const who of ["admin", "teacher"]) expect((await get(who, path)).status, who).to.equal(403);
     }
@@ -50,6 +52,29 @@ describe("AUDIT LOG VIEWER (#185)", function () {
     expect(await actions(`to=${now}`)).to.have.length(3);
     expect((await get("dev", "?from=yesterday")).status).to.equal(400);
     expect((await get("dev", "?before=abc")).status).to.equal(400);
+  });
+
+  it("sums up failed logins, new devices and rate limits", async () => {
+    const before = (await get("dev", "/security?days=1")).body;
+    const ip = "198.51.100.185";
+    for (const target of [SEED_IDS.student, SEED_IDS.student, null]) await logAdminAction({ clientIp: ip }, "auth.login.failed", target);
+    // The very first login of an account is not a new device.
+    await db.query("UPDATE users SET first_login = FALSE WHERE id = $1", [SEED_IDS.student]);
+    await request(app).post("/api/auth/login").send({ ref: "STD25001", password: "password" });
+
+    const small = express();
+    small.use(limiter({ name: `t185-${Date.now()}`, windowMs: 60000, max: 1 }), (req, res) => res.sendStatus(200));
+    const statuses = [];
+    for (let i = 0; i < 4; i += 1) statuses.push((await request(small).get("/")).status);
+    expect(statuses).to.deep.equal([200, 429, 429, 429]);
+
+    const { counts, accounts, ips } = (await get("dev", "/security?days=1")).body;
+    const added = (action) => counts[action] - before.counts[action];
+    expect(added("auth.login.failed")).to.equal(3);
+    expect(added("auth.login.new_device")).to.equal(1);
+    expect(added("rate_limit.hit"), "one line per window").to.equal(1);
+    expect(accounts.find((a) => a.ref === "STD25001").count).to.be.at.least(2);
+    expect(ips.find((row) => row.ip === ip)).to.include({ count: 3, accounts: 1 });
   });
 
   it("exports a safe CSV with a fresh code only, and records it", async () => {
