@@ -1,9 +1,11 @@
 const { verifyAccessToken } = require("../services/tokenAuth");
 const { logAdminAction } = require("../services/auditLog");
+const { getNotices, passesMaintenance, maintenanceError } = require("../services/siteNotices");
 
 const PASSWORD_CHANGE_ROUTES = new Set(["GET /api/auth/me", "PATCH /api/auth/password", "POST /api/auth/logout-all"]);
 
 // An account waiting to be erased can only be brought back (#183).
+// Also the only ones open to members during maintenance.
 const PENDING_DELETION_ROUTES = new Set(["GET /api/auth/me", "POST /api/auth/logout-all", "POST /api/account/deletion/cancel"]);
 
 module.exports = async function auth(req, res, next) {
@@ -19,6 +21,10 @@ module.exports = async function auth(req, res, next) {
     if (user.role === "developer" && req.method !== "GET") {
       const path = req.originalUrl.split("?")[0];
       res.on("finish", () => logAdminAction(req, "dev.request", null, { method: req.method, path, status: res.statusCode }));
+    }
+    if (!passesMaintenance(user) && !PENDING_DELETION_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`)) {
+      const { maintenance } = await getNotices();
+      if (maintenance) return res.status(503).json(maintenanceError(maintenance));
     }
     // A one-time password only unlocks changing it (#128).
     if (user.must_change_password && !PASSWORD_CHANGE_ROUTES.has(`${req.method} ${req.baseUrl}${req.path}`))

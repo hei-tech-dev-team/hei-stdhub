@@ -281,6 +281,18 @@ Developer-only (`audit:read`). Newest first, details and IP decrypted.
 | GET | `/security` | Yes | developer | `?days=` (1 to 30, 7 by default): counts of failed logins, locks, new devices and rate limits, with the accounts and addresses that failed most |
 | GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
 
+### Announcement and maintenance (`/api/dev/site`) (#185)
+
+| Method | Route | Role | Description |
+|---|---|---|---|
+| GET | `/api/site` | public | `{ announcement, maintenance }`: a message, or `null` when off |
+| PUT | `/api/dev/site/:name` | developer (`site:manage`) | `{ message }`, 300 characters at most. `name` is `announcement` or `maintenance` |
+| DELETE | `/api/dev/site/:name` | developer (`site:manage`) | Turns it off |
+
+Changes need a 2FA code from the last 5 minutes, are recorded as `site.notice.set` / `site.notice.clear`, and
+reach open pages through the `site:notices` socket event. During maintenance, everyone but developers gets
+`503 { error, code: "MAINTENANCE" }`; login stays open so that developers can end it.
+
 ### Dashboard (`/api/dev/status`) (#185)
 
 `GET /`, developer-only (`system:read`): API version, commit, uptime and memory; database state and size;

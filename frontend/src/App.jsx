@@ -16,6 +16,8 @@ import {
 } from "./config/navigation";
 import { getAdjacentTab } from "./utils/swipeTabs";
 import usePageSwipe from "./hooks/usePageSwipe";
+import SiteBanner from "./components/ui/SiteBanner";
+import useSiteNotices from "./hooks/useSiteNotices";
 import ServerWakingBanner from "./components/ui/ServerWakingBanner";
 import OnboardingModal from "./components/ui/OnboardingModal";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
@@ -45,6 +47,7 @@ const DevAuditPage = lazy(() => import("./pages/DevAuditPage"));
 const DevSecurityPage = lazy(() => import("./pages/DevSecurityPage"));
 const DevUsersPage = lazy(() => import("./pages/DevUsersPage"));
 const DevStatusPage = lazy(() => import("./pages/DevStatusPage"));
+const DevSitePage = lazy(() => import("./pages/DevSitePage"));
 const DevReportsPage = lazy(() => import("./pages/DevReportsPage"));
 
 const PendingDeletionPage = lazy(() => import("./pages/PendingDeletionPage"));
@@ -107,6 +110,13 @@ function DevStatusRoute({ children }) {
   return children;
 }
 
+function DevSiteRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingFallback />;
+  if (!can(user, "site:manage", "site")) return <Navigate to={deniedPath(user)} replace />;
+  return children;
+}
+
 function DevUsersRoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <LoadingFallback />;
@@ -129,9 +139,13 @@ function DevReportRoute({ children }) {
 }
 
 export default function App() {
-  const { user, firstLogin } = useAuth();
+  const { user, firstLogin, loading } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  // The login page stays reachable, for developers.
+  const { announcement, maintenance, closed } = useSiteNotices(
+    !loading && user?.role !== "developer" && location.pathname !== "/login",
+  );
 
   const showBottomTabBar = Boolean(user) && isBottomBarPath(location.pathname);
   const navigateAdjacentPage = useCallback(
@@ -166,6 +180,13 @@ export default function App() {
       </Suspense>
     );
 
+  if (closed)
+    return (
+      <Suspense fallback={<LoadingFallback />}>
+        <Maintenance message={maintenance} />
+      </Suspense>
+    );
+
   return (
     <>
       <Helmet>
@@ -177,6 +198,7 @@ export default function App() {
         <link rel="canonical" href="https://hei-stdhub.vercel.app" />
       </Helmet>
       <ServerWakingBanner />
+      <SiteBanner announcement={announcement} maintenance={maintenance} />
       <Suspense fallback={<LoadingFallback />}>
         <div key={location.pathname} className="page-transition">
           <Routes>
@@ -194,6 +216,7 @@ export default function App() {
             <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
             <Route path="/reports/new" element={<ProtectedRoute><NewReportPage /></ProtectedRoute>} />
             <Route path="/reports/:id" element={<ProtectedRoute><ReportDetailPage /></ProtectedRoute>} />
+            <Route path="/dev/site" element={<DevSiteRoute><DevSitePage /></DevSiteRoute>} />
             <Route path="/dev/status" element={<DevStatusRoute><DevStatusPage /></DevStatusRoute>} />
             <Route path="/dev/users/:id?" element={<DevUsersRoute><DevUsersPage /></DevUsersRoute>} />
             <Route path="/dev/security" element={<DevAuditRoute><DevSecurityPage /></DevAuditRoute>} />

@@ -35,6 +35,8 @@ export const ACTION_LABELS = {
   "report.merge": "Signalements fusionnés",
   "suggestion.confirm": "Suggestions publiées",
   "suggestion.author.reveal": "Auteur anonyme révélé",
+  "site.notice.set": "Annonce ou maintenance activée",
+  "site.notice.clear": "Annonce ou maintenance retirée",
   "audit.export": "Journal exporté",
   "dev.request": "Requête d'un dev",
 };
@@ -49,6 +51,7 @@ export const ACTION_GROUPS = [
   { value: "invitation", label: "Invitations" },
   { value: "report", label: "Signalements" },
   { value: "suggestion", label: "Suggestions" },
+  { value: "site", label: "Annonces et maintenance" },
   { value: "dev.request", label: "Requêtes des devs" },
   { value: "audit", label: "Exports du journal" },
 ];

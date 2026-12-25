@@ -5,6 +5,7 @@ const LINKS = [
   { to: "/dev/reports", label: "Signalements" },
   { to: "/dev/users", label: "Membres" },
   { to: "/dev/security", label: "Sécurité" },
+  { to: "/dev/site", label: "Annonces" },
   { to: "/dev/audit", label: "Journal d'audit" },
 ];
 

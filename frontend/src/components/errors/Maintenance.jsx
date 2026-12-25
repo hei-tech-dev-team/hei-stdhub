@@ -11,7 +11,8 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useState, useEffect, useRef } from "react";
 
-export default function Maintenance() {
+/** `message` is set by maintenance mode; the page then reopens on its own. */
+export default function Maintenance({ message }) {
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
 
 
@@ -132,33 +133,34 @@ export default function Maintenance() {
         <h1 className="text-3xl sm:text-4xl font-bold text-navy mb-4 tracking-tight">
           Maintenance en cours
         </h1>
-        <p className="text-gray-400 text-sm sm:text-base px-6 mb-10 leading-relaxed max-w-lg mx-auto">
-          Nous effectuons actuellement une maintenance programmée pour améliorer nos services.
-          Serons de retour très prochainement.
+        <p className={`${message ? "text-navy" : "text-gray-400"} text-sm sm:text-base px-6 mb-10 leading-relaxed max-w-lg mx-auto`}>
+          {message || "Nous effectuons actuellement une maintenance programmée pour améliorer nos services. Serons de retour très prochainement."}
         </p>
 
-        <div className="card rounded-2xl p-8 mb-8 max-w-sm mx-auto">
-          <div className="flex items-center justify-center gap-2 mb-6">
-            <FontAwesomeIcon icon={faClock} className="text-gold text-sm" />
-            <h3 className="text-[11px] font-medium text-navy/50 uppercase tracking-[0.1em]">Durée estimée</h3>
-          </div>
-
-          <div className="flex items-center justify-center gap-4 mb-6">
-            <div className="flex flex-col">
-              <span className="text-6xl font-bold text-navy tracking-tighter">--</span>
-              <span className="text-[10px] font-medium text-navy/40 uppercase mt-1">Heures</span>
+        {!message && (
+          <div className="card rounded-2xl p-8 mb-8 max-w-sm mx-auto">
+            <div className="flex items-center justify-center gap-2 mb-6">
+              <FontAwesomeIcon icon={faClock} className="text-gold text-sm" />
+              <h3 className="text-[11px] font-medium text-navy/50 uppercase tracking-[0.1em]">Durée estimée</h3>
             </div>
-            <span className="text-4xl font-bold text-navy/30 mb-4">:</span>
-            <div className="flex flex-col">
-              <span className="text-6xl font-bold text-navy tracking-tighter">--</span>
-              <span className="text-[10px] font-medium text-navy/40 uppercase mt-1">Minutes</span>
-            </div>
-          </div>
 
-          <p className="text-xs font-medium text-navy/50">
-            Retour prévu vers : <span className="text-navy">Indéterminé</span>
-          </p>
-        </div>
+            <div className="flex items-center justify-center gap-4 mb-6">
+              <div className="flex flex-col">
+                <span className="text-6xl font-bold text-navy tracking-tighter">--</span>
+                <span className="text-[10px] font-medium text-navy/40 uppercase mt-1">Heures</span>
+              </div>
+              <span className="text-4xl font-bold text-navy/30 mb-4">:</span>
+              <div className="flex flex-col">
+                <span className="text-6xl font-bold text-navy tracking-tighter">--</span>
+                <span className="text-[10px] font-medium text-navy/40 uppercase mt-1">Minutes</span>
+              </div>
+            </div>
+
+            <p className="text-xs font-medium text-navy/50">
+              Retour prévu vers : <span className="text-navy">Indéterminé</span>
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
           <div className="bg-white px-4 py-3 rounded-xl border border-gray-100 flex items-center gap-3">
@@ -180,7 +182,7 @@ export default function Maintenance() {
             <FontAwesomeIcon icon={faBell} className="text-gold text-sm" />
           </div>
           <p className="text-white text-sm font-medium text-center sm:text-left">
-            Vous serez alertés lorsque le site sera de nouveau en marche.
+            {message ? "Laissez cette page ouverte : le site reviendra tout seul." : "Vous serez alertés lorsque le site sera de nouveau en marche."}
           </p>
         </div>
 

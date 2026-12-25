@@ -64,6 +64,12 @@ api.interceptors.response.use(
     const config = err.config;
     const status = err.response?.status;
     if (status >= 400) recordLastErrorId(err.response?.headers);
+    // Maintenance mode: App shows the page (useSiteNotices), no retry and no redirect.
+    if (err.response?.data?.code === "MAINTENANCE") {
+      finishRequest(config);
+      window.dispatchEvent(new CustomEvent("site:notices"));
+      return Promise.reject(err);
+    }
     const isNetwordError = !err.response && err.code !== "ERR_NETWORK";
 
     const canRetry =

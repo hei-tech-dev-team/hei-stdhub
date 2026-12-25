@@ -29,5 +29,6 @@ module.exports = {
     supportLabel: 255,
     supportUrl: 500,
     search: 100,
+    siteNotice: 300,
   },
 };

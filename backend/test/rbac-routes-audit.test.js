@@ -9,11 +9,12 @@ const { expect } = chai;
 
 /**
  * Routes reachable without a token, by design (authentication flows,
- * health check, push public key). Everything else
+ * health check, push public key, site notices). Everything else
  * must sit behind an explicit `requirePermission` marker.
  */
 const PUBLIC_ROUTES = new Set([
   "GET /api/health",
+  "GET /api/site",
   "GET /api/push/vapid-key",
   "POST /api/auth/login",
   "POST /api/auth/2fa/verify",
