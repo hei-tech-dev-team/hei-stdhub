@@ -271,6 +271,32 @@ Statuses: `received`, `in_progress`, `resolved`, `closed`; priorities: `low`,
 stored only. Push/socket notifications carry no report content; socket events
 go to each user's own room and clients refetch via REST.
 
+### Audit log (`/api/dev/audit`) (#185)
+
+Developer-only (`audit:read`). Newest first, details and IP decrypted.
+
+| Method | Path | Auth | Role | Description |
+|--------|------|------|------|-------------|
+| GET | `/` | Yes | developer | `?action=&actor=&target=&from=&to=&before=&limit=`. `action=auth` also matches `auth.login.failed`; `actor` and `target` take a reference or an id; dates are ISO; `before` is the id of the last entry received |
+| GET | `/security` | Yes | developer | `?days=` (1 to 30, 7 by default): counts of failed logins, locks, new devices and rate limits, with the accounts and addresses that failed most |
+| GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
+
+### Dashboard (`/api/dev/status`) (#185)
+
+`GET /`, developer-only (`system:read`): API version, commit, uptime and memory; database state and size;
+members, active members and open reports; share of the Neon and Cloudinary quotas. Each part has a
+`state` (`ok`, `off` when not configured, `error`), so one outage does not hide the rest.
+
+### Members, for developers (`/api/dev/users`) (#185)
+
+Developer-only (`user:sessions`). Search stays on `GET /api/admin/users`.
+
+| Method | Path | Auth | Role | Description |
+|--------|------|------|------|-------------|
+| GET | `/:id` | Yes | developer | Account and active sessions (device, IP, dates). Recorded as `user.sessions.view` |
+| DELETE | `/:id/sessions` | Yes | developer | Signs the member out everywhere. Fresh 2FA code, recorded as `user.sessions.revoke` |
+| DELETE | `/:id/sessions/:sid` | Yes | developer | Closes one session. Same checks |
+
 ### Admin (`/api/admin`)
 
 | Method | Path | Auth | Role | Description |

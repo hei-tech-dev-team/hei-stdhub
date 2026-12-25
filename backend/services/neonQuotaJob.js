@@ -8,20 +8,28 @@ const COMPUTE_SECONDS = 100 * 3600;
 const TRANSFER_BYTES = 5e9;
 const ALERT_PERCENT = 80;
 
+/** Share of the month's quota already used, in percent. Null when not configured. */
+async function neonUsage() {
+  const { NEON_API_KEY, NEON_PROJECT_ID } = process.env;
+  if (!NEON_API_KEY || !NEON_PROJECT_ID) return null;
+  const res = await fetch(`https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}`, {
+    headers: { Authorization: `Bearer ${NEON_API_KEY}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Neon API answered ${res.status}`);
+  const { project } = await res.json();
+  const compute = Math.floor((project.compute_time_seconds / COMPUTE_SECONDS) * 100);
+  const transfer = Math.floor((project.data_transfer_bytes / TRANSFER_BYTES) * 100);
+  if (Number.isNaN(compute + transfer)) throw new Error("Neon API answered without usage figures");
+  return { compute, transfer };
+}
+
 /** Warns every admin once a day while the month's usage is at 80% or more. */
 async function checkNeonQuota() {
-  const { NEON_API_KEY, NEON_PROJECT_ID } = process.env;
-  if (!NEON_API_KEY || !NEON_PROJECT_ID) return;
   try {
-    const res = await fetch(`https://console.neon.tech/api/v2/projects/${NEON_PROJECT_ID}`, {
-      headers: { Authorization: `Bearer ${NEON_API_KEY}` },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) throw new Error(`Neon API answered ${res.status}`);
-    const { project } = await res.json();
-    const compute = Math.floor((project.compute_time_seconds / COMPUTE_SECONDS) * 100);
-    const transfer = Math.floor((project.data_transfer_bytes / TRANSFER_BYTES) * 100);
-    if (Number.isNaN(compute + transfer)) throw new Error("Neon API answered without usage figures");
+    const usage = await neonUsage();
+    if (!usage) return;
+    const { compute, transfer } = usage;
     if (Math.max(compute, transfer) < ALERT_PERCENT) return;
 
     console.warn(`[neon] monthly quota: compute ${compute}%, transfer ${transfer}%`);
@@ -51,4 +59,4 @@ function startNeonQuotaJob() {
   console.log("Neon quota check scheduled to run daily at 9:00 AM.");
 }
 
-module.exports = { startNeonQuotaJob, checkNeonQuota };
+module.exports = { neonUsage, startNeonQuotaJob, checkNeonQuota };

@@ -161,6 +161,9 @@ app.use("/api/custom-ues", require("./routes/custom-ues"));
 app.use("/api/admin", require("./routes/admin"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/dev/reports", require("./routes/devReports"));
+app.use("/api/dev/audit", require("./routes/devAudit"));
+app.use("/api/dev/status", require("./routes/devStatus"));
+app.use("/api/dev/users", require("./routes/devUsers"));
 app.use("/api/posts", require("./routes/post"));
 app.use("/api/account", require("./routes/account"));
 

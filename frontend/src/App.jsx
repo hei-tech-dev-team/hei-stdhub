@@ -41,6 +41,10 @@ const PingBoxPage = lazy(() => import("./pages/PingBoxPage"));
 const NewReportPage = lazy(() => import("./pages/NewReportPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const ReportDetailPage = lazy(() => import("./pages/ReportDetailPage"));
+const DevAuditPage = lazy(() => import("./pages/DevAuditPage"));
+const DevSecurityPage = lazy(() => import("./pages/DevSecurityPage"));
+const DevUsersPage = lazy(() => import("./pages/DevUsersPage"));
+const DevStatusPage = lazy(() => import("./pages/DevStatusPage"));
 const DevReportsPage = lazy(() => import("./pages/DevReportsPage"));
 
 const PendingDeletionPage = lazy(() => import("./pages/PendingDeletionPage"));
@@ -93,6 +97,27 @@ function BDERoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <LoadingFallback />;
   if (!can(user, "suggestion:read", "suggestion")) return <Navigate to={deniedPath(user)} replace />;
+  return children;
+}
+
+function DevStatusRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingFallback />;
+  if (!can(user, "system:read", "system")) return <Navigate to={deniedPath(user)} replace />;
+  return children;
+}
+
+function DevUsersRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingFallback />;
+  if (!can(user, "user:sessions", "user")) return <Navigate to={deniedPath(user)} replace />;
+  return children;
+}
+
+function DevAuditRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingFallback />;
+  if (!can(user, "audit:read", "audit")) return <Navigate to={deniedPath(user)} replace />;
   return children;
 }
 
@@ -169,6 +194,10 @@ export default function App() {
             <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
             <Route path="/reports/new" element={<ProtectedRoute><NewReportPage /></ProtectedRoute>} />
             <Route path="/reports/:id" element={<ProtectedRoute><ReportDetailPage /></ProtectedRoute>} />
+            <Route path="/dev/status" element={<DevStatusRoute><DevStatusPage /></DevStatusRoute>} />
+            <Route path="/dev/users/:id?" element={<DevUsersRoute><DevUsersPage /></DevUsersRoute>} />
+            <Route path="/dev/security" element={<DevAuditRoute><DevSecurityPage /></DevAuditRoute>} />
+            <Route path="/dev/audit" element={<DevAuditRoute><DevAuditPage /></DevAuditRoute>} />
             <Route path="/dev/reports" element={<DevReportRoute><DevReportsPage /></DevReportRoute>} />
             <Route path="/dev/reports/:id" element={<DevReportRoute><DevReportsPage /></DevReportRoute>} />
             <Route path="/user/:ref" element={<ProtectedRoute><UserProfilePage /></ProtectedRoute>} />

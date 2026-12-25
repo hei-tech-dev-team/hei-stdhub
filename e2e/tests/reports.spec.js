@@ -101,7 +101,7 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   await enableTwoFactor(devPage);
 
   await devPage.getByRole("button", { name: "Plus d'options" }).click();
-  await devPage.getByRole("button", { name: "Console signalements" }).click();
+  await devPage.getByRole("button", { name: "Console dev" }).click();
   await expect(devPage).toHaveURL(/\/dev\/reports$/);
   await expect(
     devPage.getByRole("button", { name: new RegExp(description) }),
@@ -146,6 +146,42 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
     reporterPage.locator("p.whitespace-pre-wrap.break-words", { hasText: staffReply }),
   ).toBeVisible();
   await expect(reporterPage.getByText("En cours").first()).toBeVisible();
+
+  // The developer finds these actions in the audit log (#185).
+  await devPage.getByRole("link", { name: "Journal d'audit" }).click();
+  await expect(devPage).toHaveURL(/\/dev\/audit$/);
+  await expect(devPage.getByRole("cell", { name: "Réponse à un signalement" }).first()).toBeVisible();
+  await devPage.getByLabel("Action").selectOption("auth");
+  await devPage.getByLabel("Faite par").fill("DEV001");
+  await devPage.getByRole("button", { name: "Filtrer" }).click();
+  await expect(devPage.getByRole("cell", { name: "2FA activée" }).first()).toBeVisible();
+  await expect(devPage.getByRole("cell", { name: "Réponse à un signalement" })).toHaveCount(0);
+  const [download] = await Promise.all([
+    devPage.waitForEvent("download"),
+    devPage.getByRole("button", { name: "Exporter en CSV" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("stdhub-audit.csv");
+
+  await devPage.getByRole("link", { name: "Sécurité" }).click();
+  await devPage.getByRole("link", { name: /Nouveaux appareils/ }).click();
+  await expect(devPage).toHaveURL(/action=auth\.login\.new_device$/);
+  await expect(devPage.getByRole("cell", { name: "Connexion d'un nouvel appareil" }).first()).toBeVisible();
+
+  await devPage.getByRole("link", { name: "État" }).click();
+  await expect(devPage.getByText("Base de données")).toBeVisible();
+  await expect(devPage.getByText("Non configuré").first()).toBeVisible();
+
+  // Signing a member out everywhere sends them back to the login page.
+  await devPage.getByRole("link", { name: "Membres" }).click();
+  await devPage.getByLabel("Référence, pseudo ou email exact").fill("STD25001");
+  await devPage.getByRole("button", { name: "Chercher" }).click();
+  await devPage.getByRole("link", { name: /STD25001/ }).click();
+  await expect(devPage.getByRole("button", { name: "Déconnecter partout" })).toBeVisible();
+  await expect(devPage.getByRole("link", { name: /STD25001/ })).toBeVisible();
+  await devPage.getByRole("button", { name: "Déconnecter partout" }).click();
+  await devPage.getByRole("button", { name: "Déconnecter", exact: true }).last().click();
+  await expect(devPage.getByText("Aucune session active.")).toBeVisible();
+  await expect(reporterPage).toHaveURL(/\/login/);
 
   await reporterContext.close();
   await devContext.close();

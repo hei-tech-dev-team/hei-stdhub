@@ -116,6 +116,12 @@ addMinRole("report:read", "student");
 // The dev console is developer-only; admins never see security reports.
 addRoles("report:manage", ["developer"]);
 
+// ============ AUDIT LOG (routes/devAudit.js) ============
+addRoles("audit:read", ["developer"]);
+
+// ============ DASHBOARD (routes/devStatus.js) ============
+addRoles("system:read", ["developer"]);
+
 // ============ PING (routes/pings.js) ============
 // Any authenticated user
 addMinRole("ping:send", "student");
@@ -170,6 +176,8 @@ addRoles("user:ueAssign", ["admin"]);
 addRoles("user:roleUpgrade", ["admin", "developer"]);
 // Removing someone's second factor: developer only (#181)
 addRoles("user:twoFactorReset", ["developer"]);
+// Where someone is signed in, and signing them out: developer only (routes/devUsers.js, #185)
+addRoles("user:sessions", ["developer"]);
 
 // ============ BDE KANBAN (server.js socket handlers) ============
 // Only bde can join bde room and broadcast updates
