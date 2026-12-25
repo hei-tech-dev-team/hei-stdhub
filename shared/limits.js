@@ -30,5 +30,6 @@ module.exports = {
     supportUrl: 500,
     search: 100,
     siteNotice: 300,
+    moderationReason: 300,
   },
 };
