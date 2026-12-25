@@ -2,12 +2,13 @@ import { NavLink } from "react-router-dom";
 
 const LINKS = [
   { to: "/dev/reports", label: "Signalements" },
+  { to: "/dev/security", label: "Sécurité" },
   { to: "/dev/audit", label: "Journal d'audit" },
 ];
 
 export default function DevNav() {
   return (
-    <nav aria-label="Console dev" className="flex gap-2 mb-5">
+    <nav aria-label="Console dev" className="flex flex-wrap gap-2 mb-5">
       {LINKS.map(({ to, label }) => (
         <NavLink
           key={to}

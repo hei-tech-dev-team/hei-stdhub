@@ -162,6 +162,11 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   ]);
   expect(download.suggestedFilename()).toBe("stdhub-audit.csv");
 
+  await devPage.getByRole("link", { name: "Sécurité" }).click();
+  await devPage.getByRole("link", { name: /Nouveaux appareils/ }).click();
+  await expect(devPage).toHaveURL(/action=auth\.login\.new_device$/);
+  await expect(devPage.getByRole("cell", { name: "Connexion d'un nouvel appareil" }).first()).toBeVisible();
+
   await reporterContext.close();
   await devContext.close();
 });

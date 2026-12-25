@@ -1,6 +1,7 @@
 const rateLimit = require("express-rate-limit");
 const { ipKeyGenerator } = rateLimit;
 const db = require("../db");
+const { logAdminAction } = require("./auditLog");
 const { lookup } = require("./crypto");
 
 /**
@@ -55,6 +56,11 @@ function limiter({ name, ...options }) {
     store: new PgStore(name),
     // Behind the Vercel auth proxy req.ip is Vercel's; clientIp holds the real one.
     keyGenerator: (req) => ipKeyGenerator(req.clientIp || req.ip),
+    // Once per window: a flood of refused requests must not fill the audit log (#185).
+    handler: async (req, res, next, { limit, statusCode, message }) => {
+      if (req.rateLimit.used === limit + 1) await logAdminAction(req, "rate_limit.hit", null, { limit: name });
+      res.status(statusCode).json(message);
+    },
     ...options,
   });
 }

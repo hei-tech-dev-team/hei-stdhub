@@ -74,6 +74,50 @@ router.get("/", ...guard, validate({ query: { ...filters, before: uuid("Identifi
   }
 });
 
+const FAILURES = ["auth.login.failed", "auth.2fa.failed"];
+const SECURITY_ACTIONS = [...FAILURES, "auth.login.locked", "auth.2fa.locked", "auth.login.new_device", "rate_limit.hit"];
+const TOP = 10;
+// shortcut: addresses are encrypted, so they are counted here on the last 5000 failures only; store a keyed digest beside them if that gets too few.
+const MAX_FAILURES_READ = 5000;
+
+router.get("/security", ...guard, validate({ query: { days: count(1, 30, 7) } }), async (req, res) => {
+  try {
+    const since = "created_at >= NOW() - $2::int * INTERVAL '1 day'";
+    const [counts, accounts, failures] = await Promise.all([
+      db.query(`SELECT action, COUNT(*)::int AS count FROM admin_audit_log WHERE action = ANY($1) AND ${since} GROUP BY action`, [SECURITY_ACTIONS, req.query.days]),
+      db.query(
+        `SELECT f.target_id, u.ref, u.pseudo, f.count, f.last_at
+         FROM (SELECT target_id, COUNT(*)::int AS count, MAX(created_at) AS last_at
+               FROM admin_audit_log WHERE action = ANY($1) AND ${since} GROUP BY target_id) f
+         LEFT JOIN users u ON u.id = f.target_id
+         ORDER BY f.count DESC, f.last_at DESC LIMIT ${TOP}`,
+        [FAILURES, req.query.days],
+      ),
+      db.query(
+        `SELECT ip, target_id, created_at FROM admin_audit_log WHERE action = ANY($1) AND ${since} ORDER BY id DESC LIMIT ${MAX_FAILURES_READ}`,
+        [FAILURES, req.query.days],
+      ),
+    ]);
+    const byIp = new Map();
+    for (const row of failures.rows) {
+      const ip = open(row.ip);
+      if (!ip) continue;
+      const seen = byIp.get(ip) || { ip, count: 0, targets: new Set(), last_at: row.created_at };
+      seen.count += 1;
+      if (row.target_id) seen.targets.add(row.target_id);
+      byIp.set(ip, seen);
+    }
+    res.json({
+      counts: { ...Object.fromEntries(SECURITY_ACTIONS.map((action) => [action, 0])), ...Object.fromEntries(counts.rows.map((row) => [row.action, row.count])) },
+      accounts: accounts.rows,
+      ips: [...byIp.values()].sort((a, b) => b.count - a.count).slice(0, TOP).map(({ targets, ...rest }) => ({ ...rest, accounts: targets.size })),
+    });
+  } catch (err) {
+    console.error("GET /dev/audit/security:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
 const COLUMNS = ["created_at", "action", "actor_ref", "actor_id", "actor_role", "target_ref", "target_id", "ip", "details"];
 
 const csvCell = (value) => {

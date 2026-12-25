@@ -2,6 +2,8 @@
 export const ACTION_LABELS = {
   "auth.login.failed": "Connexion échouée",
   "auth.login.locked": "Connexion bloquée",
+  "auth.login.new_device": "Connexion d'un nouvel appareil",
+  "rate_limit.hit": "Limite de requêtes atteinte",
   "auth.2fa.failed": "Code 2FA refusé",
   "auth.2fa.locked": "Codes 2FA bloqués",
   "auth.2fa.enabled": "2FA activée",
@@ -38,7 +40,8 @@ export const ACTION_LABELS = {
 // `value` is an action or its beginning: "auth" matches every "auth.…".
 export const ACTION_GROUPS = [
   { value: "auth", label: "Connexions et 2FA" },
-  { value: "auth.login", label: "Connexions refusées" },
+  { value: "auth.login", label: "Connexions refusées ou nouvelles" },
+  { value: "rate_limit", label: "Limites de requêtes" },
   { value: "user", label: "Gestion des membres" },
   { value: "account", label: "Comptes (par leur propriétaire)" },
   { value: "invitation", label: "Invitations" },

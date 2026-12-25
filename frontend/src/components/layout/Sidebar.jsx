@@ -276,7 +276,9 @@ export default function Sidebar() {
                                             ? "Admin"
                                             : user?.role === "bde"
                                               ? "BDE"
-                                              : "Étudiant"}
+                                              : user?.role === "developer"
+                                                ? "Développeur"
+                                                : "Étudiant"}
                               </p>
                               <div className="flex items-center gap-2.5 px-4 mb-3">
                                     <UserAvatar
