@@ -125,6 +125,9 @@ addRoles("system:read", ["developer"]);
 // ============ ANNOUNCEMENT AND MAINTENANCE (routes/devSite.js) ============
 addRoles("site:manage", ["developer"]);
 
+// ============ MODERATION (routes/devModeration.js) ============
+addRoles("content:moderate", ["developer"]);
+
 // ============ PING (routes/pings.js) ============
 // Any authenticated user
 addMinRole("ping:send", "student");

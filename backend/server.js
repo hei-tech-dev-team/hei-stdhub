@@ -165,6 +165,7 @@ app.use("/api/admin", require("./routes/admin"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/dev/reports", require("./routes/devReports"));
 app.use("/api/dev/audit", require("./routes/devAudit"));
+app.use("/api/dev/moderation", require("./routes/devModeration"));
 app.use("/api/dev/site", require("./routes/devSite"));
 app.use("/api/dev/status", require("./routes/devStatus"));
 app.use("/api/dev/users", require("./routes/devUsers"));

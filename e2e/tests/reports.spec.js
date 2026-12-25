@@ -6,6 +6,7 @@ const PNG = Buffer.from(
   "base64",
 );
 
+const API = `http://localhost:${process.env.E2E_BACKEND_PORT || "3001"}/api`;
 const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 function fromBase32(value) {
@@ -55,6 +56,7 @@ async function enableTwoFactor(page) {
 
 test("a reporter sends a screenshot, a developer replies, and the reporter sees it", async ({
   browser,
+  request,
 }) => {
   test.slow(); // one long journey through the whole dev console
   const description = `E2E report ${Date.now()}`;
@@ -171,6 +173,24 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   await devPage.getByRole("link", { name: "État" }).click();
   await expect(devPage.getByText("Base de données")).toBeVisible();
   await expect(devPage.getByText("Non configuré").first()).toBeVisible();
+
+  // A developer removes a global chat message, with a reason kept in the audit log.
+  const chatMessage = `E2E moderation ${Date.now()}`;
+  const sent = await request.post(`${API}/auth/login`, { data: { ref: "STD25001", password: "password" } });
+  const posted = await request.post(`${API}/messages`, {
+    headers: { Authorization: `Bearer ${(await sent.json()).token}` },
+    data: { content: chatMessage, is_global: true },
+  });
+  expect(posted.status()).toBe(201);
+  await devPage.getByRole("link", { name: "Modération" }).click();
+  await devPage.getByRole("button", { name: "Chat global" }).click();
+  const item = devPage.getByRole("listitem").filter({ hasText: chatMessage });
+  await item.getByRole("button", { name: "Retirer" }).click();
+  await item.getByLabel("Motif du retrait").fill("Hors sujet");
+  await item.getByRole("button", { name: "Confirmer le retrait" }).click();
+  await expect(item).toBeHidden();
+  await devPage.getByRole("link", { name: "Historique des retraits" }).click();
+  await expect(devPage.getByRole("cell", { name: /Hors sujet/ }).first()).toBeVisible();
 
   // Signing a member out everywhere sends them back to the login page.
   await devPage.getByRole("link", { name: "Membres" }).click();

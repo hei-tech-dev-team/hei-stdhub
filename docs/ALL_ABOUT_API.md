@@ -299,6 +299,16 @@ reach open pages through the `site:notices` socket event. During maintenance, ev
 members, active members and open reports; share of the Neon and Cloudinary quotas. Each part has a
 `state` (`ok`, `off` when not configured, `error`), so one outage does not hide the rest.
 
+### Moderation (`/api/dev/moderation`) (#185)
+
+Developer-only (`content:moderate`). `:kind` is `post` or `message` (global chat). Private messages are never
+listed or removed.
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/:kind` | `{ items, has_more }`, newest first, `?limit=` (50 at most) and `?before=<id>` |
+| POST | `/:kind/:id/remove` | `{ reason }`, required. Needs a 2FA code from the last 5 minutes and is recorded as `moderation.<kind>.remove` |
+
 ### Members, for developers (`/api/dev/users`) (#185)
 
 Developer-only (`user:sessions`). Search stays on `GET /api/admin/users`.
