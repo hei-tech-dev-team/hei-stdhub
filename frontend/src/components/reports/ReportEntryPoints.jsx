@@ -104,7 +104,7 @@ export default function ReportEntryPoints() {
               {can(user, "report:manage", "report") && (
                 <button type="button" onClick={() => go("/dev/reports")} className="flex items-center gap-3 rounded-xl border border-gray-100 px-3 py-3 text-left text-sm font-medium text-navy hover:bg-surface">
                   <FontAwesomeIcon icon={faList} className="text-navy/60" />
-                  Console signalements
+                  Console dev
                 </button>
               )}
             </div>

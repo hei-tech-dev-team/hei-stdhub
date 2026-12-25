@@ -54,6 +54,7 @@ frontend/src/
 | `/reports/:id` | ReportDetailPage | ProtectedRoute |
 | `/dev/reports` | DevReportsPage | DevReportRoute (`report:manage`) |
 | `/dev/reports/:id` | DevReportsPage | DevReportRoute (`report:manage`) |
+| `/dev/audit` | DevAuditPage | DevAuditRoute (`audit:read`) |
 | `/ping-box` | PingBoxPage | ProtectedRoute |
 | `/std-news` | STDnewsPage | ProtectedRoute |
 

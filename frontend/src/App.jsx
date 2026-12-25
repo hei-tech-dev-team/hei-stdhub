@@ -41,6 +41,7 @@ const PingBoxPage = lazy(() => import("./pages/PingBoxPage"));
 const NewReportPage = lazy(() => import("./pages/NewReportPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const ReportDetailPage = lazy(() => import("./pages/ReportDetailPage"));
+const DevAuditPage = lazy(() => import("./pages/DevAuditPage"));
 const DevReportsPage = lazy(() => import("./pages/DevReportsPage"));
 
 const PendingDeletionPage = lazy(() => import("./pages/PendingDeletionPage"));
@@ -93,6 +94,13 @@ function BDERoute({ children }) {
   const { user, loading } = useAuth();
   if (loading) return <LoadingFallback />;
   if (!can(user, "suggestion:read", "suggestion")) return <Navigate to={deniedPath(user)} replace />;
+  return children;
+}
+
+function DevAuditRoute({ children }) {
+  const { user, loading } = useAuth();
+  if (loading) return <LoadingFallback />;
+  if (!can(user, "audit:read", "audit")) return <Navigate to={deniedPath(user)} replace />;
   return children;
 }
 
@@ -169,6 +177,7 @@ export default function App() {
             <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
             <Route path="/reports/new" element={<ProtectedRoute><NewReportPage /></ProtectedRoute>} />
             <Route path="/reports/:id" element={<ProtectedRoute><ReportDetailPage /></ProtectedRoute>} />
+            <Route path="/dev/audit" element={<DevAuditRoute><DevAuditPage /></DevAuditRoute>} />
             <Route path="/dev/reports" element={<DevReportRoute><DevReportsPage /></DevReportRoute>} />
             <Route path="/dev/reports/:id" element={<DevReportRoute><DevReportsPage /></DevReportRoute>} />
             <Route path="/user/:ref" element={<ProtectedRoute><UserProfilePage /></ProtectedRoute>} />
