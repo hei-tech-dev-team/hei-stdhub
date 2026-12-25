@@ -175,6 +175,7 @@ hei-stdhub-v2/
 | `/reports/:id` | ReportDetailPage | Protected | Reporter timeline and thread with the dev team |
 | `/dev/reports` | DevReportsPage | DevReportRoute (`report:manage`) | Developer inbox with filters |
 | `/dev/reports/:id` | DevReportsPage | DevReportRoute (`report:manage`) | Developer report detail and triage |
+| `/dev/users`, `/dev/users/:id` | DevUsersPage | DevUsersRoute (`user:sessions`) | Find a member, see and close their sessions |
 | `/dev/security` | DevSecurityPage | DevAuditRoute (`audit:read`) | Failed logins, locks, new devices, rate limits |
 | `/dev/audit` | DevAuditPage | DevAuditRoute (`audit:read`) | Audit log with filters and CSV export |
 | `/ping-box` | PingBoxPage | Protected | Manage incoming/outgoing pings |

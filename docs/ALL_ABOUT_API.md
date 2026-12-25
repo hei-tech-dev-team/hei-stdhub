@@ -281,6 +281,16 @@ Developer-only (`audit:read`). Newest first, details and IP decrypted.
 | GET | `/security` | Yes | developer | `?days=` (1 to 30, 7 by default): counts of failed logins, locks, new devices and rate limits, with the accounts and addresses that failed most |
 | GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
 
+### Members, for developers (`/api/dev/users`) (#185)
+
+Developer-only (`user:sessions`). Search stays on `GET /api/admin/users`.
+
+| Method | Path | Auth | Role | Description |
+|--------|------|------|------|-------------|
+| GET | `/:id` | Yes | developer | Account and active sessions (device, IP, dates). Recorded as `user.sessions.view` |
+| DELETE | `/:id/sessions` | Yes | developer | Signs the member out everywhere. Fresh 2FA code, recorded as `user.sessions.revoke` |
+| DELETE | `/:id/sessions/:sid` | Yes | developer | Closes one session. Same checks |
+
 ### Admin (`/api/admin`)
 
 | Method | Path | Auth | Role | Description |

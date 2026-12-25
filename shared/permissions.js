@@ -173,6 +173,8 @@ addRoles("user:ueAssign", ["admin"]);
 addRoles("user:roleUpgrade", ["admin", "developer"]);
 // Removing someone's second factor: developer only (#181)
 addRoles("user:twoFactorReset", ["developer"]);
+// Where someone is signed in, and signing them out: developer only (routes/devUsers.js, #185)
+addRoles("user:sessions", ["developer"]);
 
 // ============ BDE KANBAN (server.js socket handlers) ============
 // Only bde can join bde room and broadcast updates

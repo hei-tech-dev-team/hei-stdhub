@@ -167,6 +167,18 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   await expect(devPage).toHaveURL(/action=auth\.login\.new_device$/);
   await expect(devPage.getByRole("cell", { name: "Connexion d'un nouvel appareil" }).first()).toBeVisible();
 
+  // Signing a member out everywhere sends them back to the login page.
+  await devPage.getByRole("link", { name: "Membres" }).click();
+  await devPage.getByLabel("Référence, pseudo ou email exact").fill("STD25001");
+  await devPage.getByRole("button", { name: "Chercher" }).click();
+  await devPage.getByRole("link", { name: /STD25001/ }).click();
+  await expect(devPage.getByRole("button", { name: "Déconnecter partout" })).toBeVisible();
+  await expect(devPage.getByRole("link", { name: /STD25001/ })).toBeVisible();
+  await devPage.getByRole("button", { name: "Déconnecter partout" }).click();
+  await devPage.getByRole("button", { name: "Déconnecter", exact: true }).last().click();
+  await expect(devPage.getByText("Aucune session active.")).toBeVisible();
+  await expect(reporterPage).toHaveURL(/\/login/);
+
   await reporterContext.close();
   await devContext.close();
 });

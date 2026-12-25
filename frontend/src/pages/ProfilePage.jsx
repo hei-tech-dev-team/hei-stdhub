@@ -31,6 +31,7 @@ import {
   faRightFromBracket,
 } from "@fortawesome/free-solid-svg-icons";
 import { LIMITS } from "../../../shared/limits";
+import { formatSessionDate, sessionDeviceLabel } from "../utils/sessionUi";
 
 const ROLE_LABEL = {
   student: {
@@ -50,39 +51,6 @@ const ROLE_LABEL = {
   },
   bde: { label: "BDE", icon: faUsers, cls: "bg-amber-50 text-amber-700" },
 };
-
-const sessionDeviceLabel = (userAgent) => {
-  if (!userAgent) return "Appareil inconnu";
-  const browser = /edg\//i.test(userAgent)
-    ? "Edge"
-    : /firefox/i.test(userAgent)
-      ? "Firefox"
-      : /chrome|crios/i.test(userAgent)
-        ? "Chrome"
-        : /safari/i.test(userAgent)
-          ? "Safari"
-          : "Navigateur";
-  const system = /iphone|ipad|ipod/i.test(userAgent)
-    ? "iOS"
-    : /android/i.test(userAgent)
-      ? "Android"
-      : /windows/i.test(userAgent)
-        ? "Windows"
-        : /mac os|macintosh/i.test(userAgent)
-          ? "macOS"
-          : /linux/i.test(userAgent)
-            ? "Linux"
-            : "";
-  return system ? `${browser} · ${system}` : browser;
-};
-
-const formatSessionDate = (value) =>
-  value
-    ? new Date(value).toLocaleString("fr-FR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      })
-    : "—";
 
 export default function ProfilePage() {
   const {

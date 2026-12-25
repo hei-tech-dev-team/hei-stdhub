@@ -73,6 +73,7 @@ const ROLE_LIST_ACTIONS = [
   ["user:inviteBulkCreate", "user", ["admin", "developer"]],
   ["user:roleUpgrade", "user", ["admin", "developer"]],
   ["user:twoFactorReset", "user", ["developer"]],
+  ["user:sessions", "user", ["developer"]],
   ["user:ueAssign", "user", ["admin"]],
   ["bde:kanban:join", "bde", ["bde"]],
   ["bde:kanban:update", "bde", ["bde"]],
