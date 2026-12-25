@@ -54,6 +54,7 @@ frontend/src/
 | `/reports/:id` | ReportDetailPage | ProtectedRoute |
 | `/dev/reports` | DevReportsPage | DevReportRoute (`report:manage`) |
 | `/dev/reports/:id` | DevReportsPage | DevReportRoute (`report:manage`) |
+| `/dev/site` | DevSitePage | DevSiteRoute (`site:manage`) |
 | `/dev/status` | DevStatusPage | DevStatusRoute (`system:read`) |
 | `/dev/users`, `/dev/users/:id` | DevUsersPage | DevUsersRoute (`user:sessions`) |
 | `/dev/security` | DevSecurityPage | DevAuditRoute (`audit:read`) |

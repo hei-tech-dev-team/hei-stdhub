@@ -310,8 +310,8 @@
   /* Mobile viewport height: 100dvh avoids content being hidden behind
      browser chrome, while the 100vh fallback keeps older browsers usable. */
   .h-app {
-    height: 100vh;
-    height: 100dvh;
+    height: calc(100vh - var(--announcement-height, 0px));
+    height: calc(100dvh - var(--announcement-height, 0px));
   }
 
   /* Safe-area helpers for installed PWAs. The fallback keeps these classes

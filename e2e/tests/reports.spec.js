@@ -56,6 +56,7 @@ async function enableTwoFactor(page) {
 test("a reporter sends a screenshot, a developer replies, and the reporter sees it", async ({
   browser,
 }) => {
+  test.slow(); // one long journey through the whole dev console
   const description = `E2E report ${Date.now()}`;
   const staffReply = `Réponse de l'équipe dev ${Date.now()}`;
 
@@ -182,6 +183,29 @@ test("a reporter sends a screenshot, a developer replies, and the reporter sees 
   await devPage.getByRole("button", { name: "Déconnecter", exact: true }).last().click();
   await expect(devPage.getByText("Aucune session active.")).toBeVisible();
   await expect(reporterPage).toHaveURL(/\/login/);
+
+  // An announcement reaches everyone, maintenance everyone but developers.
+  await devPage.getByRole("link", { name: "Annonces" }).click();
+  await devPage.getByLabel("Texte de l'annonce").fill("Soirée du BDE vendredi");
+  await devPage.getByRole("button", { name: "Publier" }).click();
+  await expect(devPage.getByRole("status").getByText("Soirée du BDE vendredi")).toBeVisible();
+  await reporterPage.goto("/login");
+  await expect(reporterPage.getByText("Soirée du BDE vendredi")).toBeVisible();
+
+  await devPage.getByLabel("Message de maintenance").fill("Retour à 18 h");
+  await devPage.getByRole("button", { name: "Fermer le site" }).click();
+  await devPage.getByRole("button", { name: "Fermer", exact: true }).click();
+  await expect(devPage.getByText("Site fermé pour maintenance : Retour à 18 h")).toBeVisible();
+  await login(reporterPage, "STD25001");
+  await expect(reporterPage.getByRole("heading", { name: "Maintenance en cours" })).toBeVisible();
+  await expect(reporterPage.getByText("Retour à 18 h")).toBeVisible();
+
+  await devPage.getByRole("button", { name: "Rouvrir le site" }).click();
+  await devPage.getByRole("button", { name: "Retirer" }).click();
+  await expect(devPage.getByRole("status").getByText("Soirée du BDE vendredi")).toBeHidden();
+  await reporterPage.goto("/archives");
+  await expect(reporterPage).toHaveURL(/\/archives$/);
+  await expect(reporterPage.getByRole("heading", { name: "Maintenance en cours" })).toBeHidden();
 
   await reporterContext.close();
   await devContext.close();

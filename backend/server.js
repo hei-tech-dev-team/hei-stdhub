@@ -8,6 +8,7 @@ const { Server } = require("socket.io");
 require("dotenv").config({ path: path.resolve(__dirname, "..", ".env") });
 const { warnOrExitOnLeakedSecrets } = require("./services/leakedSecrets");
 const { limiter } = require("./services/rateLimit");
+const { getNotices, passesMaintenance, closedDuringMaintenance } = require("./services/siteNotices");
 const { verifyAccessToken } = require("./services/tokenAuth");
 const { can } = require("../shared/permissions");
 const { LIMITS } = require("../shared/limits");
@@ -103,6 +104,7 @@ io.use(async (socket, next) => {
     const user = await verifyAccessToken(token);
     if (!user) return next(new Error("Token invalide."));
     if (user.deletion_at) return next(new Error("Compte en attente de suppression."));
+    if (!passesMaintenance(user) && (await getNotices()).maintenance) return next(new Error("Maintenance en cours."));
     socket.user = user;
     next();
   } catch {
@@ -151,6 +153,7 @@ app.use(
 app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth/register", loginLimiter);
 app.use("/api/auth/reset-password", loginLimiter);
+app.use(["/api/auth/register", "/api/auth/forgot-password", "/api/auth/reset-password"], closedDuringMaintenance);
 app.use("/api/suggestions", require("./routes/suggestions"));
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/supports", require("./routes/supports"));
@@ -162,6 +165,7 @@ app.use("/api/admin", require("./routes/admin"));
 app.use("/api/reports", require("./routes/reports"));
 app.use("/api/dev/reports", require("./routes/devReports"));
 app.use("/api/dev/audit", require("./routes/devAudit"));
+app.use("/api/dev/site", require("./routes/devSite"));
 app.use("/api/dev/status", require("./routes/devStatus"));
 app.use("/api/dev/users", require("./routes/devUsers"));
 app.use("/api/posts", require("./routes/post"));
@@ -171,6 +175,11 @@ app.use("/api/account", require("./routes/account"));
 app.get("/api/health", (req, res) =>
   res.json({ status: "ok", time: new Date() }),
 );
+
+// Public: the login page shows the notices too.
+app.get("/api/site", async (_req, res) => {
+  res.set("Cache-Control", "no-store").json(await getNotices());
+});
 
 // Expose VAPID public key for push subscriptions
 app.get("/api/push/vapid-key", (req, res) =>
