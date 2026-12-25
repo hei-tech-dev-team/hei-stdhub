@@ -62,6 +62,7 @@ session model.
 | `CLOUDINARY_API_SECRET` | No | — | Cloudinary API secret |
 | `NEON_API_KEY` | No | — | Neon key limited to the production project; enables the daily quota alert (see [Neon quota](#neon-quota)) |
 | `NEON_PROJECT_ID` | No | — | Neon project the alert watches |
+| `RENDER_GIT_COMMIT` | — | — | Set by Render itself; shown in the dev dashboard |
 | `DB_POOL_MAX` | No | `25` | Max PostgreSQL connections in pool |
 | `DB_IDLE_TIMEOUT` | No | `30000` | Close idle connections after ms |
 | `DB_CONNECT_TIMEOUT` | No | `5000` | Connection timeout in ms |

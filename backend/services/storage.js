@@ -286,6 +286,14 @@ async function removeFile(key, resourceType = "image") {
     }
 }
 
+/** Share of the Cloudinary plan already used, in percent. Null when not configured. */
+async function usage() {
+    if (!useCloudinary) return null;
+    const { credits } = await cloudinary.api.usage({ timeout: 10_000 });
+    if (typeof credits?.used_percent !== "number") throw new Error("Cloudinary answered without usage figures");
+    return { credits: Math.floor(credits.used_percent) };
+}
+
 /** Avatars are only known by their URL: finds the file behind one of ours. */
 async function removeAvatar(url) {
     const match = /\/((?:hei-stdhub\/)?avatars\/[\w-]+)(\.\w+)$/.exec(url || "");
@@ -303,5 +311,6 @@ module.exports = {
     removePrivateFile,
     removeFile,
     removeAvatar,
+    usage,
     contentMatchesType,
 };

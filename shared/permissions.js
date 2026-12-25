@@ -119,6 +119,9 @@ addRoles("report:manage", ["developer"]);
 // ============ AUDIT LOG (routes/devAudit.js) ============
 addRoles("audit:read", ["developer"]);
 
+// ============ DASHBOARD (routes/devStatus.js) ============
+addRoles("system:read", ["developer"]);
+
 // ============ PING (routes/pings.js) ============
 // Any authenticated user
 addMinRole("ping:send", "student");
