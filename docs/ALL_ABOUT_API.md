@@ -223,7 +223,7 @@ correlation; the frontend keeps the last failed request id for report context.
 
 | Method | Path | Auth | Role | Description |
 |--------|------|------|------|-------------|
-| POST | `/` | Yes | student/teacher/admin | Submit suggestion (profanity filtered) |
+| POST | `/` | Yes | student/teacher/admin | Submit suggestion |
 | GET | `/` | Yes | bde | List suggestions (?limit=, ?offset=) |
 | PATCH | `/:id` | Yes | bde | Update suggestion status (recu/accepte/a_discuter/refuse) |
 | POST | `/confirm` | Yes | bde | Confirm round: publish a "BDE" announcement + archive |
@@ -281,11 +281,33 @@ Developer-only (`audit:read`). Newest first, details and IP decrypted.
 | GET | `/security` | Yes | developer | `?days=` (1 to 30, 7 by default): counts of failed logins, locks, new devices and rate limits, with the accounts and addresses that failed most |
 | GET | `/export` | Yes | developer | Same filters, as CSV (10,000 rows at most). Needs a 2FA code from the last 5 minutes and is recorded as `audit.export` |
 
+### Announcement and maintenance (`/api/dev/site`) (#185)
+
+| Method | Route | Role | Description |
+|---|---|---|---|
+| GET | `/api/site` | public | `{ announcement, maintenance }`: a message, or `null` when off |
+| PUT | `/api/dev/site/:name` | developer (`site:manage`) | `{ message }`, 300 characters at most. `name` is `announcement` or `maintenance` |
+| DELETE | `/api/dev/site/:name` | developer (`site:manage`) | Turns it off |
+
+Changes need a 2FA code from the last 5 minutes, are recorded as `site.notice.set` / `site.notice.clear`, and
+reach open pages through the `site:notices` socket event. During maintenance, everyone but developers gets
+`503 { error, code: "MAINTENANCE" }`; login stays open so that developers can end it.
+
 ### Dashboard (`/api/dev/status`) (#185)
 
 `GET /`, developer-only (`system:read`): API version, commit, uptime and memory; database state and size;
 members, active members and open reports; share of the Neon and Cloudinary quotas. Each part has a
 `state` (`ok`, `off` when not configured, `error`), so one outage does not hide the rest.
+
+### Moderation (`/api/dev/moderation`) (#185)
+
+Developer-only (`content:moderate`). `:kind` is `post` or `message` (global chat). Private messages are never
+listed or removed.
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/:kind` | `{ items, has_more }`, newest first, `?limit=` (50 at most) and `?before=<id>` |
+| POST | `/:kind/:id/remove` | `{ reason }`, required. Needs a 2FA code from the last 5 minutes and is recorded as `moderation.<kind>.remove` |
 
 ### Members, for developers (`/api/dev/users`) (#185)
 

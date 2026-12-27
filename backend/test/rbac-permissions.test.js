@@ -61,6 +61,8 @@ const ROLE_LIST_ACTIONS = [
   ["report:manage", "report", ["developer"]],
   ["audit:read", "audit", ["developer"]],
   ["system:read", "system", ["developer"]],
+  ["site:manage", "site", ["developer"]],
+  ["content:moderate", "content", ["developer"]],
   ["support:read", "support", ROLES],
   ["support:create", "support", ["teacher", "admin"]],
   ["support:delete", "support", ["teacher", "admin"]],

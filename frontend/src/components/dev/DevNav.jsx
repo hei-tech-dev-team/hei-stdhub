@@ -3,8 +3,10 @@ import { NavLink } from "react-router-dom";
 const LINKS = [
   { to: "/dev/status", label: "État" },
   { to: "/dev/reports", label: "Signalements" },
+  { to: "/dev/moderation", label: "Modération" },
   { to: "/dev/users", label: "Membres" },
   { to: "/dev/security", label: "Sécurité" },
+  { to: "/dev/site", label: "Annonces" },
   { to: "/dev/audit", label: "Journal d'audit" },
 ];
 

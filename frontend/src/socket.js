@@ -79,6 +79,10 @@ export const getSocket = async () => {
     notifyListeners("connect_error", { error: err.message });
   });
 
+  socket.on("site:notices", (notices) => {
+    window.dispatchEvent(new CustomEvent("site:notices", { detail: notices }));
+  });
+
   socket.on("session:revoked", (payload) => {
     notifyListeners("revoked", payload || {});
     window.dispatchEvent(

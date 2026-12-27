@@ -102,17 +102,6 @@ Creates tables if not exist: `sessions`, `password_reset_tokens`, `push_subscrip
 
 ---
 
-## `middleware/profanity.js` — Profanity Filter
-
-```js
-@function containsProfanity
-@param {string} text - Text to check
-@returns {boolean} true if text contains profanity (EN, FR, MG, leetspeak + regex patterns)
-@applied-to Global messages, suggestion titles/content, announcement content
-```
-
----
-
 ## `routes/auth.js` — Authentication Routes (18 endpoints)
 
 ### Helpers
@@ -282,7 +271,7 @@ UUID), ordered by priority then recent activity.
 | GET `/contacts?q=&limit=&offset=` | Yes | — | All users, sorted: teachers→admins→others, ILIKE filter, paginated |
 | GET `/global?before=&limit=` | Yes | — | Cursor pagination (max 500), DESC then ASC |
 | GET `/private/:userId?before=&limit=` | Yes | — | Cursor pagination (max 500), both directions |
-| POST `/` | Yes | `{ content, receiver_id?, is_global? }` | Profanity filter on global, push notif for private, Socket emit |
+| POST `/` | Yes | `{ content, receiver_id?, is_global? }` | Push notif for private, Socket emit |
 | PATCH `/seen` | Yes | `{ ids: number[] }` | Batch mark, emit message:seen to senders |
 | PATCH `/:id/seen` | Yes | — | Legacy single mark |
 | POST `/upload` | Yes | `FormData{ file }` | Max 10MB, Cloudinary or local, returns `{ filename, url, isImage }` |
@@ -299,7 +288,7 @@ UUID), ordered by priority then recent activity.
 
 | Route | Auth | Role | Input | Description |
 |-------|------|------|-------|-------------|
-| POST `/` | Yes | student/teacher/admin | `{ titre, contenu, anonyme }` | Profanity filter |
+| POST `/` | Yes | student/teacher/admin | `{ titre, contenu, anonyme }` | Submit a suggestion |
 | GET `/` | Yes | bde | `?limit=&offset=` | Anonymizes nom/prenom/email/ref |
 | PATCH `/:id` | Yes | bde | `{ statut, justification? }` | statut: recu/accepte/a_discuter/refuse, refuse requires justification |
 | POST `/confirm` | Yes | bde | — | Publishes a summary announcement signed "BDE" and archives the processed suggestions |

@@ -117,7 +117,7 @@ export default function Sidebar() {
             <>
                   <button
                         onClick={() => setOpen(true)}
-                        className="lg:hidden fixed top-[calc(env(safe-area-inset-top,0px)+0.75rem)]
+                        className="lg:hidden fixed top-[calc(env(safe-area-inset-top,0px)+var(--announcement-height,0px)+0.75rem)]
                    left-[calc(env(safe-area-inset-left,0px)+0.75rem)]
                    z-40 touch-target rounded-xl bg-navy text-white shadow-lg"
                   >

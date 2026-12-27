@@ -425,6 +425,13 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_admin_audit_log_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON admin_audit_log
   FOR EACH STATEMENT EXECUTE FUNCTION fn_append_only();
 
+-- Messages shown to everyone; a row means the notice is on (services/siteNotices.js).
+CREATE TABLE site_notices (
+  name       VARCHAR(20) PRIMARY KEY CHECK (name IN ('announcement', 'maintenance')),
+  message    TEXT        NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Shared rate-limit counters (services/rateLimit.js).
 CREATE TABLE rate_limits (
   key      VARCHAR(255) PRIMARY KEY,
