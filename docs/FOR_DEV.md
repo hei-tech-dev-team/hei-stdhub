@@ -84,8 +84,7 @@ hei-stdhub-v2/
 │   ├── middleware/
 │   │   ├── auth.js                      # Access token + session verification
 │   │   ├── clientIp.js                  # Trusted proxy client IP
-│   │   ├── requestId.js                 # X-Request-Id response correlation id
-│   │   └── profanity.js                 # Profanity filter (EN/FR/MG/leetspeak)
+│   │   └── requestId.js                 # X-Request-Id response correlation id
 │   ├── routes/
 │   │   ├── auth.js                      # 18 endpoints — register, login, refresh, sessions, password reset, profile, avatar
 │   │   ├── admin.js                     # 12 endpoints — users, invitations, stats, class upgrade
@@ -407,8 +406,6 @@ npm run release:major   # 1.9.0 -> 2.0.0
 - Student refs: `STD\d{5,}`
 - Teacher refs: `PROF\d{3,}`
 - Admin refs: `ADMIN\d{3,}`
-- Messages: profanity filter on global chat
-- Suggestions: profanity filter on title and content
 - Reports: category/status/priority enums, description limit (`LIMITS.description`), 2000-char public replies, 3000-char internal notes, whitelisted context lengths, validated GitHub issue URL, per-user rate limits
 
 ### Security
@@ -416,7 +413,6 @@ npm run release:major   # 1.9.0 -> 2.0.0
 - Passwords bcrypt hashed (salt rounds: 10)
 - Password reset tokens: SHA-256 hash, 1-hour expiry, single-use
 - Chat content sanitized client-side with DOMPurify
-- Profanity filter covers English, French, Malagasy, leetspeak
 - Rate limiting on all auth-sensitive endpoints
 - CORS restricted to known origins
 - Request timeout (30s) prevents hanging connections

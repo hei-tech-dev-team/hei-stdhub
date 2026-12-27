@@ -223,7 +223,7 @@ correlation; the frontend keeps the last failed request id for report context.
 
 | Method | Path | Auth | Role | Description |
 |--------|------|------|------|-------------|
-| POST | `/` | Yes | student/teacher/admin | Submit suggestion (profanity filtered) |
+| POST | `/` | Yes | student/teacher/admin | Submit suggestion |
 | GET | `/` | Yes | bde | List suggestions (?limit=, ?offset=) |
 | PATCH | `/:id` | Yes | bde | Update suggestion status (recu/accepte/a_discuter/refuse) |
 | POST | `/confirm` | Yes | bde | Confirm round: publish a "BDE" announcement + archive |
