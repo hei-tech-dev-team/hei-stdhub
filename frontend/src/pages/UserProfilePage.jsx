@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
 import UserAvatar from "../components/ui/UserAvatar";
+import ReportContentModal from "../components/reports/ReportContentModal";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faUserGraduate,
@@ -16,6 +17,7 @@ import {
   faArrowLeft,
   faBell,
   faCheckCircle,
+  faFlag,
 } from "@fortawesome/free-solid-svg-icons";
 
 const ROLE_CFG = {
@@ -50,6 +52,7 @@ export default function UserProfilePage() {
   const [pingState, setPingState] = useState("idle"); // idle | sending | sent | error | self | exists
   const [pingMsg, setPingMsg] = useState("");
   const [visible, setVisible] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
     requestAnimationFrame(() => setVisible(true));
@@ -239,11 +242,26 @@ export default function UserProfilePage() {
                     )}
                   </button>
                 </div>
+
+                {!isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => setReporting(true)}
+                    className="flex items-center gap-3 px-4 py-3 rounded-xl bg-surface hover:bg-navy/5 transition-colors text-left"
+                  >
+                    <FontAwesomeIcon icon={faFlag} className="text-navy/50 text-sm shrink-0" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-navy font-medium text-sm">Signaler ce membre</span>
+                      <span className="block text-gray-500 text-xs mt-0.5">Les admins examineront son comportement</span>
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
         </main>
       </div>
+      {reporting && <ReportContentModal kind="user" id={profile.id} onClose={() => setReporting(false)} />}
     </div>
   );
 }

@@ -125,7 +125,10 @@ addRoles("system:read", ["developer"]);
 // ============ ANNOUNCEMENT AND MAINTENANCE (routes/devSite.js) ============
 addRoles("site:manage", ["developer"]);
 
-// ============ MODERATION (routes/devModeration.js) ============
+// ============ MODERATION (routes/moderation.js, routes/devModeration.js) ============
+addMinRole("content:report", "student");
+addRoles("content:review", ["admin", "developer"]); // act on what members reported
+// Browse and remove any public content, reported or not.
 addRoles("content:moderate", ["developer"]);
 
 // ============ PING (routes/pings.js) ============

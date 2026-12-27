@@ -24,7 +24,7 @@ frontend/src/
 ├── pages/                      # Page components (including reports)
 └── components/
     ├── layout/                 # Sidebar, Navbar
-    ├── reports/                # ReportEntryPoints, ReportSettingsCard, AuthedImage
+    ├── reports/                # ReportEntryPoints, ReportSettingsCard, AuthedImage, ReportContentModal, ReportQueue
     ├── dashboard/              # StudentHome, TeacherHome, AdminHome
     ├── chat/                   # ChatLayout, ContactList, MessagePanel, useLongPress, chat-utils
     ├── archives/               # ArchiveGrid, ArchiveCard
@@ -204,6 +204,8 @@ gold accents, single Quicksand font).
 - `DevReportsPage.jsx`: developer inbox (status/category/priority/assignee filters) and detail panel with report info, screenshots, status/priority/assignee controls, GitHub issue link, close-for-abuse, public thread/reply with duplicate propagation option, internal notes, duplicate merge. Listens to `report:updated` and restricts merge candidates to same security class.
 - `components/reports/ReportEntryPoints.jsx`: global fixed "…" button, dialog with "Signaler un problème", "Mes signalements", and "Console signalements" for developers; DeviceMotion shake detection with cooldown, ignores editable targets/hidden tabs/report form, opens confirmation sheet; Escape closes dialogs; ARIA dialog labels.
 - `components/reports/ReportSettingsCard.jsx`: Profile entry point; manages local shake preference and iOS `DeviceMotionEvent.requestPermission()` on toggle.
+- `components/reports/ReportContentModal.jsx`: reports a post, a message or a member to the admins (feed, chat, member profile).
+- `components/reports/ReportQueue.jsx`: "Signalements" tab of the admin page.
 - `components/reports/AuthedImage.jsx`: fetches `/reports/attachments/:id` as a blob with auth headers and exposes an object URL; avoids public `/uploads` URLs.
 - `utils/reportContext.js`: `buildReportContext` whitelist, `sanitizeRoute` strips query/hash and masks UUID/ref/token segments, `describeClient` detects browser/OS, injects `__APP_VERSION__`.
 - `utils/shake.js`: DeviceMotion permission helpers, persisted `hei_shake_report` preference (default enabled), `hei_shake_permission`, change events, threshold/window/cooldown detector.

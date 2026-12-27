@@ -4,12 +4,14 @@ import AuthorAvatar from "../ui/AuthorAvatar";
 import AttachmentList from "./AttachmentList";
 import ReactionBar from "./ReactionBar";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEllipsisV, faEdit, faTrash, faBullhorn, faSpinner } from "@fortawesome/free-solid-svg-icons";
+import { faEllipsisV, faEdit, faTrash, faBullhorn, faSpinner, faFlag } from "@fortawesome/free-solid-svg-icons";
+import ReportContentModal from "../reports/ReportContentModal";
 import { can } from "../../../../shared/permissions";
 import { LIMITS } from "../../../../shared/limits";
 
 export default function PostCard({ post, currentUser, onUpdate, onDelete, onReactionChange }) {
     const [showMenu, setShowMenu] = useState(false);
+    const [reporting, setReporting] = useState(false);
     const [isEditing, setIsEditing] = useState(false);
     const [editContent, setEditContent] = useState(post.content || "");
     const [editTitle, setEditTitle] = useState(post.title || "");
@@ -24,6 +26,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
         ownerId: post.author_id,
         userId: currentUser?.id,
     });
+    const canReport = post.author_id !== currentUser?.id && can(currentUser, "content:report", "content");
     const hasAttachments = post.attachments && post.attachments.length > 0;
 
     const formattedDate = post.created_at
@@ -92,11 +95,13 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                                 </div>
                             </div>
 
-                            {canManage && (
+                            {(canManage || canReport) && (
                                 <div className="relative shrink-0">
                                     <button
                                         type="button"
                                         onClick={() => setShowMenu((prev) => !prev)}
+                                        aria-label="Actions sur la publication"
+                                        aria-expanded={showMenu}
                                         className="w-8 h-8 rounded-xl hover:bg-surface text-gray-400 hover:text-navy flex items-center justify-center transition-all"
                                     >
                                         <FontAwesomeIcon icon={faEllipsisV} />
@@ -104,6 +109,19 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
 
                                     {showMenu && (
                                         <div className="absolute right-0 mt-1 w-36 bg-white rounded-xl border border-gray-100 shadow-card py-1.5 z-20">
+                                            {canReport && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setShowMenu(false);
+                                                        setReporting(true);
+                                                    }}
+                                                    className="w-full px-3 py-1.5 text-left text-xs font-medium text-navy hover:bg-surface flex items-center gap-2"
+                                                >
+                                                    <FontAwesomeIcon icon={faFlag} className="text-gray-400" /> Signaler
+                                                </button>
+                                            )}
+                                            {canManage && (<>
                                             <button
                                                 type="button"
                                                 onClick={() => {
@@ -124,6 +142,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                                             >
                                                 <FontAwesomeIcon icon={faTrash} /> Supprimer
                                             </button>
+                                            </>)}
                                         </div>
                                     )}
                                 </div>
@@ -192,6 +211,7 @@ export default function PostCard({ post, currentUser, onUpdate, onDelete, onReac
                 )}
 
             </div>
+            {reporting && <ReportContentModal kind="post" id={post.id} onClose={() => setReporting(false)} />}
         </div>
     );
 }

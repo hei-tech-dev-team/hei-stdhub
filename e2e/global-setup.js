@@ -13,13 +13,15 @@ export default async function globalSetup() {
   try {
     const { rows } = await client.query(
       "SELECT id, ref FROM users WHERE ref = ANY($1::text[])",
-      [["STD25001", "DEV001"]],
+      [["STD25001", "DEV001", "PROF001", "ADMIN001"]],
     );
     const student = rows.find((row) => row.ref === "STD25001");
-    const developer = rows.find((row) => row.ref === "DEV001");
-    if (!student || !developer) {
+    if (rows.length !== 4) {
       throw new Error("Seed accounts are missing. Run backend/db/seed.dev.js first.");
     }
+
+    const all = rows.map((row) => row.id);
+    const staff = rows.filter((row) => ["DEV001", "ADMIN001"].includes(row.ref)).map((row) => row.id);
 
     const { rows: attachments } = await client.query(
       "SELECT storage_key FROM report_attachments WHERE uploader_id = $1 AND resource_type = 'image'",
@@ -30,14 +32,13 @@ export default async function globalSetup() {
       "DELETE FROM report_attachments WHERE uploader_id = $1 AND report_id IS NULL",
       [student.id],
     );
-    await client.query("DELETE FROM recovery_codes WHERE user_id = $1", [developer.id]);
-    await client.query("DELETE FROM user_two_factor WHERE user_id = $1", [developer.id]);
-    await client.query("DELETE FROM sessions WHERE user_id = ANY($1::uuid[])", [
-      [student.id, developer.id],
-    ]);
+    await client.query("DELETE FROM content_reports");
+    await client.query("DELETE FROM recovery_codes WHERE user_id = ANY($1::uuid[])", [staff]);
+    await client.query("DELETE FROM user_two_factor WHERE user_id = ANY($1::uuid[])", [staff]);
+    await client.query("DELETE FROM sessions WHERE user_id = ANY($1::uuid[])", [all]);
     await client.query(
       "UPDATE users SET first_login = FALSE WHERE id = ANY($1::uuid[])",
-      [[student.id, developer.id]],
+      [all],
     );
     await client.query("DELETE FROM rate_limits");
 
