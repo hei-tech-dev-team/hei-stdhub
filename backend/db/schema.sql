@@ -398,6 +398,22 @@ CREATE TABLE report_attachments (
 CREATE INDEX idx_report_attachments_report ON report_attachments(report_id);
 CREATE INDEX idx_report_attachments_drafts ON report_attachments(expires_at) WHERE report_id IS NULL;
 
+-- Reports about content or members, for the admins (routes/moderation.js). A row is an open report:
+-- closing it deletes the row, the audit log keeps the history. reason and content are encrypted.
+CREATE TABLE content_reports (
+  id          UUID        PRIMARY KEY DEFAULT uuidv7(),
+  reporter_id UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        VARCHAR(10) NOT NULL CHECK (kind IN ('post', 'message', 'user')),
+  target_id   UUID        NOT NULL,
+  author_id   UUID        NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason      TEXT        NOT NULL,
+  content     TEXT        NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (kind, target_id, reporter_id)
+);
+CREATE INDEX idx_content_reports_reporter ON content_reports(reporter_id);
+CREATE INDEX idx_content_reports_author ON content_reports(author_id);
+
 -- ─── Operations ──────────────────────────────────────────────────────────────
 
 -- Privileged actions and failed logins; details and ip are encrypted. Rows can only be added

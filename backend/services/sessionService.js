@@ -383,6 +383,35 @@ const resetTwoFactor = async (userId) => {
   }
 };
 
+/** Suspends or reinstates an account (#183). Suspending closes every session and ends push notifications. */
+const setSuspended = async (userId, suspended, io) => {
+  const client = await db.pool.connect();
+  let updated;
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `UPDATE users SET suspended_at = CASE WHEN $1 THEN COALESCE(suspended_at, NOW()) END
+       WHERE id=$2
+       RETURNING id, ref, suspended_at`,
+      [suspended, userId],
+    );
+    updated = rows[0];
+    if (suspended) {
+      // The new token version also stops a login that is waiting for its 2FA code.
+      await revokeUserSessions(userId, "suspended", { client });
+      await client.query("DELETE FROM push_subscriptions WHERE user_id=$1", [userId]);
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  if (suspended) disconnectUser(io, userId, "suspended");
+  return updated;
+};
+
 const disconnectUser = (io, userId, reason, emit = true) => {
   if (!io) return;
   const room = `user:${userId}`;
@@ -474,6 +503,7 @@ const cleanupSessions = async () => {
 module.exports = {
   markTwoFactor,
   resetTwoFactor,
+  setSuspended,
   hashToken,
   publicUser,
   createSession,

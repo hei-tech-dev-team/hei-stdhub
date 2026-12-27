@@ -67,6 +67,7 @@ const SECTIONS = [
   ["reports", "SELECT id, category, title, description, context, status, created_at, updated_at FROM reports WHERE reporter_id = $1 ORDER BY created_at", ["title", "description"]],
   ["report_messages", `SELECT m.report_id, m.author_side, m.body, m.created_at
      FROM report_messages m JOIN reports r ON r.id = m.report_id WHERE r.reporter_id = $1 ORDER BY m.created_at`, ["body"]],
+  ["content_reports", "SELECT kind, reason, created_at FROM content_reports WHERE reporter_id = $1 ORDER BY created_at", ["reason"]],
 ];
 
 const NOTES = [
