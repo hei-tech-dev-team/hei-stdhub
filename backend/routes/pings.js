@@ -5,6 +5,7 @@ const requirePermission = require("../middleware/requirePermission");
 const { validate, uuid } = require("../middleware/validate");
 
 const { uuidParams } = require("../services/ids");
+const { contactRefusal } = require("../services/blocks");
 const router = express.Router();
 uuidParams(router, "id");
 
@@ -17,6 +18,8 @@ router.post("/", auth, requirePermission("ping:send", "ping"), validate({ body: 
   try {
     if ((await db.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NOT NULL", [receiver_id])).rowCount)
       return res.status(400).json({ error: "Ce compte a été supprimé." });
+    const refusal = await contactRefusal(req.user.id, receiver_id);
+    if (refusal) return res.status(403).json({ error: refusal });
     const { rows: existing } = await db.query(
       "SELECT id, status FROM pings WHERE sender_id=$1 AND receiver_id=$2",
       [req.user.id, receiver_id],

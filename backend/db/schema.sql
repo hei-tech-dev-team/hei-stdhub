@@ -249,6 +249,15 @@ CREATE TABLE chat_favorites (
   PRIMARY KEY (user_id, contact_id)
 );
 
+-- Neither side can send the other a private message or a ping (services/blocks.js).
+CREATE TABLE user_blocks (
+  blocker_id UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (blocker_id, blocked_id),
+  CHECK (blocker_id <> blocked_id)
+);
+
 CREATE TABLE pings (
   id           UUID        PRIMARY KEY DEFAULT uuidv7(),
   sender_id    UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
