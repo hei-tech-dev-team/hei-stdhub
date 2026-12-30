@@ -69,7 +69,7 @@ domain. All other calls (business API, Socket.IO) go directly to Render with the
 | `backend/services/sessionService.js` | Creates, rotates, revokes, lists, and verifies sessions; manages the cache and sockets. |
 | `backend/services/sessionCleanupJob.js` | Daily purge at 03:30 of sessions that expired or were revoked more than 30 days ago. |
 | `backend/middleware/auth.js` | Extracts the Bearer token, attaches `req.user` loaded from the database. |
-| `backend/middleware/clientIp.js` | Only trusts `X-Forwarded-For` if the Vercel proxy presents `AUTH_PROXY_SECRET`. |
+| `backend/middleware/clientIp.js` | Only trusts `X-Forwarded-For` if the Vercel proxy presents `AUTH_PROXY_SECRET`. On Render, a direct call uses `CF-Connecting-IP`. |
 | `backend/routes/auth.js` | Login, registration, refresh, logout, global logout, session listing/revocation, password. |
 | `backend/routes/admin.js` | Revokes the target's sessions on role change, email change, or deletion. |
 | `backend/server.js` | Authenticates sockets, creates `session:<sid>` and `user:<uid>` rooms, cuts connections on expiry or revocation. |
