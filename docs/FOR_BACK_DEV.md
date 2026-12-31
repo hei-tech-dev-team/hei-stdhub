@@ -20,7 +20,7 @@ backend/
 │   ├── auth.js               # 18 endpoints — register, login, refresh, logout, logout-all, sessions, forgot-password, verify-code, reset-password, me, profile, password, avatar, verify-invite, user/:ref
 │   ├── admin.js              # 12 endpoints — stats, next-pseudo, users (list, role, email, delete, role-upgrade, ues), invitations (CRUD + bulk)
 │   ├── supports.js           # 3 endpoints — list by UE, create, delete (teacher/admin)
-│   ├── messages.js           # 14 endpoints — search, contacts, global, private, send, seen, upload, unread, global/read, delete, favorites (list/add/remove)
+│   ├── messages.js           # 16 endpoints — search, contacts, global, private, send, seen, upload, unread, global/read, delete, favorites (list/add/remove), blocks (add/remove)
 │   ├── suggestions.js        # 6 endpoints — submit, list (BDE), patch status, reveal author (dev), confirm (announcement), report (PDF)
 │   ├── reports.js            # 7 endpoints — reporter submissions, private screenshots, timeline, replies
 │   ├── devReports.js         # 7 endpoints — developer inbox, triage, replies, internal notes, duplicate merge
@@ -281,6 +281,7 @@ UUID), ordered by priority then recent activity.
 | GET `/favorites` | Yes | — | Array of contact IDs |
 | POST `/favorites` | Yes | `{ contact_id }` | ON CONFLICT DO NOTHING |
 | DELETE `/favorites/:contactId` | Yes | — | Hard delete |
+| PUT, DELETE `/blocks/:userId` | Yes | — | Block or unblock a member (`services/blocks.js`) |
 
 ---
 

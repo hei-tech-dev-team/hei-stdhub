@@ -486,16 +486,13 @@ export default function ChatLayout() {
     }
   };
 
+  // MessagePanel shows the error and keeps the text.
   const sendMessage = async (content, replyToId = null) => {
-    try {
-      const payload = activeContact.isGlobal
-        ? { content, is_global: true, reply_to_id: replyToId }
-        : { content, receiver_id: activeContact.id, is_global: false, reply_to_id: replyToId };
-      await api.post("/messages", payload);
-      emitTyping(false);
-    } catch (err) {
-      console.error(err);
-    }
+    const payload = activeContact.isGlobal
+      ? { content, is_global: true, reply_to_id: replyToId }
+      : { content, receiver_id: activeContact.id, is_global: false, reply_to_id: replyToId };
+    await api.post("/messages", payload);
+    emitTyping(false);
   };
 
   const handleReact = useCallback(async (messageId, emoji) => {

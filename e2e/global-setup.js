@@ -33,6 +33,7 @@ export default async function globalSetup() {
       [student.id],
     );
     await client.query("DELETE FROM content_reports");
+    await client.query("DELETE FROM user_blocks");
     await client.query("DELETE FROM recovery_codes WHERE user_id = ANY($1::uuid[])", [staff]);
     await client.query("DELETE FROM user_two_factor WHERE user_id = ANY($1::uuid[])", [staff]);
     await client.query("DELETE FROM sessions WHERE user_id = ANY($1::uuid[])", [all]);
