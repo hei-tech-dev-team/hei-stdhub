@@ -92,6 +92,7 @@ hei-stdhub-v2/
 │   │   ├── messages.js                  # 14 endpoints — chat, search, upload, favorites, seen, unread
 │   │   ├── suggestions.js               # 5 endpoints — submit, list, patch, confirm, report
 │   │   ├── reports.js                   # 7 endpoints — reporter reports, private screenshots, replies
+│   │   ├── moderation.js                # 3 endpoints — content reports by members, admin queue
 │   │   ├── devReports.js                # 7 endpoints — developer inbox and triage
 │   │   ├── push.js                      # 5 endpoints — subscribe, unsubscribe, notifications
 │   │   └── pings.js                     # 4 endpoints — send, list, accept, refuse
@@ -144,7 +145,7 @@ hei-stdhub-v2/
 │       ├── pages/                       # Page components (including reports and dev console)
 │       └── components/                  # Reusable components
 │           ├── layout/                  # Sidebar, Navbar
-│           ├── reports/                 # ReportEntryPoints, ReportSettingsCard, AuthedImage
+│           ├── reports/                 # ReportEntryPoints, ReportSettingsCard, AuthedImage, ReportContentModal, ReportQueue
 │           ├── chat/                    # ChatLayout, ContactList, MessagePanel, useLongPress
 │           ├── archives/                # ArchiveGrid, ArchiveCard
 │           ├── td/                      # StudentUpload, TeacherInbox
@@ -166,7 +167,7 @@ hei-stdhub-v2/
 | `/chat` | ChatPage | Protected | Real-time chat (global + private) |
 | `/suggestions` | SuggestionPage | Protected | Submit anonymous suggestion to BDE |
 | `/bde` | BDEPage | BDE only | Kanban for suggestion triage |
-| `/admin` | AdminPage | Admin only | Users, invitations, stats, seasonal forms |
+| `/admin` | AdminPage | Admin only | Users, invitations, content reports (`?tab=reports`), stats, seasonal forms |
 | `/profile` | ProfilePage | Protected | Avatar, pseudo, password |
 | `/profile/:ref` | UserProfilePage | Protected | View any user's public profile |
 | `/reports` | ReportsPage | Protected | "Mes signalements" list with status |

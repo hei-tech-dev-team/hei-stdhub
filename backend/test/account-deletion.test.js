@@ -67,6 +67,7 @@ describe("ACCOUNT DELETION (#183)", function () {
   it("erases only when the delay is over, and keeps the conversation readable", async () => {
     await db.query("INSERT INTO pings (sender_id, receiver_id) VALUES ($1, $2)", [id, SEED_IDS.teacher]);
     await db.query("INSERT INTO reports (reporter_id, category, description) VALUES ($1, 'bug', $2)", [id, encrypt("x")]);
+    await db.query("INSERT INTO content_reports (reporter_id, kind, target_id, author_id, reason) VALUES ($1, 'user', $2, $2, $3), ($2, 'user', $1, $1, $3)", [id, SEED_IDS.teacher, encrypt("x")]);
     await db.query("INSERT INTO suggestions (student_id, titre, contenu) VALUES ($1, $2, $2)", [id, encrypt("x")]);
     await post("/deletion", { password: "password" });
     expect(await eraseDueAccounts()).to.equal(0);
@@ -86,7 +87,7 @@ describe("ACCOUNT DELETION (#183)", function () {
     expect(row.avatar).to.equal(null);
     expect(fs.existsSync(file), "avatar file").to.equal(false);
     expect(row.password).to.equal("!");
-    for (const [table, column] of [["sessions", "user_id"], ["pings", "sender_id"], ["reports", "reporter_id"], ["suggestions", "student_id"], ["push_notifications", "user_id"]])
+    for (const [table, column] of [["sessions", "user_id"], ["pings", "sender_id"], ["reports", "reporter_id"], ["content_reports", "reporter_id"], ["content_reports", "author_id"], ["suggestions", "student_id"], ["push_notifications", "user_id"]])
       expect((await db.query(`SELECT 1 FROM ${table} WHERE ${column} = $1`, [id])).rowCount, table).to.equal(0);
     expect((await login()).status).to.equal(401);
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faUsers,
@@ -25,13 +26,15 @@ import {
   faCode,
   faUserSlash,
   faUserCheck,
-  faKey
+  faKey,
+  faFlag
 } from "@fortawesome/free-solid-svg-icons";
 import api from "../api/axios";
 import ConfirmModal from "../components/ui/ConfirmModal";
 import { useAuth } from "../context/AuthContext";
 import { getSocket } from "../socket";
 import Sidebar from "../components/layout/Sidebar";
+import ReportQueue from "../components/reports/ReportQueue";
 import { expandRoleFilter } from "../utils/roleFilter";
 import { TeacherUeModal } from "../components/modal/TeacherUeModal";
 import { LIMITS } from "../../../shared/limits";
@@ -46,6 +49,7 @@ const ROLE_CONFIG = {
 const TABS = [
   { key: "users", label: "Utilisateurs", icon: faUsers },
   { key: "invitations", label: "Invitations", icon: faTicket },
+  { key: "reports", label: "Signalements", icon: faFlag },
 ];
 
 function StatCard({ icon, label, value, color, _trend }) {
@@ -93,7 +97,9 @@ function Toast({ message, type, onClose }) {
 
 export default function AdminPage() {
   const { user } = useAuth();
-  const [tab, setTab] = useState("users");
+  // The notification of a new report opens its tab (#161).
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(searchParams.get("tab") === "reports" ? "reports" : "users");
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [invitations, setInvitations] = useState([]);
@@ -551,6 +557,7 @@ export default function AdminPage() {
           </div>
 
           {/* Tab Content */}
+          {tab === "reports" && <ReportQueue />}
           {tab === "users" && (
             <>
               <div className="flex flex-col sm:flex-row gap-3 mb-4">

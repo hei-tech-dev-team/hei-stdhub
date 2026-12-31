@@ -15,9 +15,11 @@ import {
   faEye,
   faTriangleExclamation,
   faReply,
-  faCamera
+  faCamera,
+  faFlag
 } from "@fortawesome/free-solid-svg-icons";
 import UserAvatar from "../ui/UserAvatar";
+import ReportContentModal from "../reports/ReportContentModal";
 import { HEI_WHITE_LOGO, HEI_BLUE_LOGO } from "../../assets/logos";
 import api from "../../api/axios";
 import {
@@ -243,7 +245,7 @@ function TextMessage({
   msg, isOwn, currentUserId,
   isFirst,
   onReact, onDelete, onImageClick, onDownload,
-  pickerMsgId, setPickerMsgId, onReply
+  pickerMsgId, setPickerMsgId, onReply, onReport
 }) {
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
 
@@ -295,8 +297,8 @@ function TextMessage({
           <div className="relative">
             {!isMobile && (
               <div className={`absolute top-1/2 -translate-y-1/2 flex items-center gap-1 z-10
-                              opacity-0 group-hover:opacity-100 transition-opacity
-                              ${isOwn ? "-left-[4.5rem]" : "-right-[4.5rem]"}`}>
+                              opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity
+                              ${isOwn ? "-left-[4.5rem]" : "-right-[6.5rem]"}`}>
                 <button type="button"
                   onClick={() => onReply?.({ id: msg.id, sender: isOwn ? "Vous" : msg.sender, content: msg.content })}
                   className="w-7 h-7 rounded-full bg-white border border-gray-100 shadow-card
@@ -314,6 +316,16 @@ function TextMessage({
                   title="Réagir">
                   <FontAwesomeIcon icon={faSmile} />
                 </button>
+                {!isOwn && (
+                  <button type="button"
+                    onClick={() => onReport?.(msg)}
+                    className="w-7 h-7 rounded-full bg-white border border-gray-100 shadow-card
+                              flex items-center justify-center text-xs text-gray-400
+                              hover:text-navy transition-colors"
+                    title="Signaler">
+                    <FontAwesomeIcon icon={faFlag} />
+                  </button>
+                )}
               </div>
             )}
 
@@ -386,6 +398,13 @@ function TextMessage({
               <FontAwesomeIcon icon={faTrash} /> Supprimer
             </button>
           )}
+          {!isOwn && (
+            <button type="button"
+              onClick={() => { setActionSheetOpen(false); onReport?.(msg); }}
+              className="flex items-center gap-3 w-full px-6 py-4 text-sm font-medium text-navy hover:bg-surface transition-colors">
+              <FontAwesomeIcon icon={faFlag} className="text-gray-400" /> Signaler
+            </button>
+          )}
         </MessageActionSheet>
       )}
     </>
@@ -428,7 +447,7 @@ function FileMessage({ parsed }) {
 function MediaMessage({
   msg, isOwn, isFirst, currentUserId,
   onReact, onDelete, onImageClick,
-  pickerMsgId, setPickerMsgId, onReply
+  pickerMsgId, setPickerMsgId, onReply, onReport
 }) {
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
 
@@ -488,8 +507,8 @@ function MediaMessage({
           <div className="relative">
             {!isMobile && (
               <div className={`absolute top-1/2 -translate-y-1/2 flex items-center gap-1 z-10
-                              opacity-0 group-hover:opacity-100 transition-opacity
-                              ${isOwn ? "-left-[4.5rem]" : "-right-[4.5rem]"}`}>
+                              opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity
+                              ${isOwn ? "-left-[4.5rem]" : "-right-[6.5rem]"}`}>
                 <button type="button"
                   onClick={() => onReply?.({ id: msg.id, sender: isOwn ? "Vous" : msg.sender, content: msg.content })}
                   className="w-7 h-7 rounded-full bg-white border border-gray-100 shadow-card
@@ -507,6 +526,16 @@ function MediaMessage({
                   title="Réagir">
                   <FontAwesomeIcon icon={faSmile} />
                 </button>
+                {!isOwn && (
+                  <button type="button"
+                    onClick={() => onReport?.(msg)}
+                    className="w-7 h-7 rounded-full bg-white border border-gray-100 shadow-card
+                              flex items-center justify-center text-xs text-gray-400
+                              hover:text-navy transition-colors"
+                    title="Signaler">
+                    <FontAwesomeIcon icon={faFlag} />
+                  </button>
+                )}
               </div>
             )}
 
@@ -597,6 +626,13 @@ function MediaMessage({
               onClick={() => { setActionSheetOpen(false); onDelete?.(msg); }}
               className="flex items-center gap-3 w-full px-6 py-4 text-sm font-medium text-rose-600 hover:bg-rose-50 transition-colors">
               <FontAwesomeIcon icon={faTrash} /> Supprimer
+            </button>
+          )}
+          {!isOwn && (
+            <button type="button"
+              onClick={() => { setActionSheetOpen(false); onReport?.(msg); }}
+              className="flex items-center gap-3 w-full px-6 py-4 text-sm font-medium text-navy hover:bg-surface transition-colors">
+              <FontAwesomeIcon icon={faFlag} className="text-gray-400" /> Signaler
             </button>
           )}
         </MessageActionSheet>
@@ -713,7 +749,7 @@ function DeleteMessageDialog({ message, deleting, onCancel, onConfirm }) {
   );
 }
 
-function MessageGroup({ messages, isOwn, onDelete, onImageClick, onDownload, onReact, onReply, currentUserId }) {
+function MessageGroup({ messages, isOwn, onDelete, onImageClick, onDownload, onReact, onReply, onReport, currentUserId }) {
   const [pickerMsgId, setPickerMsgId] = useState(null);
 
   return (
@@ -723,7 +759,7 @@ function MessageGroup({ messages, isOwn, onDelete, onImageClick, onDownload, onR
         const sharedProps = {
           msg, isOwn, isFirst, currentUserId,
           onReact, onDelete, onImageClick, onDownload,
-          onReply,
+          onReply, onReport,
           pickerMsgId, setPickerMsgId,
         };
 
@@ -793,6 +829,7 @@ export default function MessagePanel({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [reportTarget, setReportTarget] = useState(null);
   const [deletingMessage, setDeletingMessage] = useState(false);
   const [error, setError] = useState("");
   const bottomRef = useRef(null);
@@ -1150,7 +1187,8 @@ export default function MessagePanel({
                   onImageClick={setLightboxImg}
                   onDownload={(url, filename) => handleDownloadImg(url, filename)}
                   onReact={handleReact}
-                  onReply={setReplyingTo} 
+                  onReply={setReplyingTo}
+                  onReport={setReportTarget}
                   currentUserId={currentUserId} 
                 />
               </div>
@@ -1179,6 +1217,8 @@ export default function MessagePanel({
           </button>
         )}
       </div>
+
+      {reportTarget && <ReportContentModal kind="message" id={reportTarget.id} onClose={() => setReportTarget(null)} />}
 
       {/* Input */}
       <div className="relative px-3 sm:px-6 py-3 sm:py-4 bg-white border-t border-gray-100 shrink-0">

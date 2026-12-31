@@ -250,6 +250,19 @@ Context accepts only `route`, `app_version`, `browser`, `os`, `time`,
 `last_error_id`; the backend sanitizes the route and drops unknown fields.
 `security` reports are forced to priority `high` (or `urgent`).
 
+### Content reports (`/api/moderation`) (#161)
+
+What members report to the admins; bugs go to the developers through `/api/reports`. `kind` is `post`,
+`message` or `user`. A private message can only be reported by the member who received it, and the admins
+then see that message only. The queue hides reports about oneself, and shows reports about an admin or a
+developer to developers only.
+
+| Method | Route | Auth | Who | Description |
+|---|---|---|---|---|
+| POST | `/reports` | Yes | Any | `{ kind, target_id, reason }`; 20 per hour, one per member and target |
+| GET | `/reports` | Yes | admin/developer | `{ items, has_more }`, one item per target, oldest first, 50 at most |
+| POST | `/reports/:kind/:id/resolve` | Yes | admin/developer | `{ action }`: `dismiss`, `remove` or `suspend` (the author). The last two need a 2FA code from the last 5 minutes. Recorded as `moderation.report.<action>`, then the reports are deleted |
+
 ### Dev Reports (`/api/dev/reports`) (#186)
 
 Developer-only (`report:manage`); admins have no access, including for security
@@ -390,6 +403,7 @@ Developer-only (`user:sessions`). Search stays on `GET /api/admin/users`.
 | `pings` | Peer-to-peer pings | sender_id, receiver_id, status (pending/accepted/refused) |
 | `chat_favorites` | Favorite contacts | user_id, contact_id (PK combo) |
 | `reports` | Unified user reports | id, reporter_id, category, description (encrypted), context (JSONB), status, priority, assignee_id, github_issue_url, duplicate_of_id, merged_at, closed_reason, created_at, updated_at, resolved_at, closed_at, origin |
+| `content_reports` | Open reports about content or members | id, reporter_id, kind, target_id, author_id, reason (encrypted), content (encrypted copy), created_at |
 | `report_messages` | Public reporter/dev thread | id, report_id, author_id, author_side, author_role, body (encrypted), copied_from_id, created_at |
 | `report_internal_notes` | Developer-only notes | id, report_id, author_id, body (encrypted), created_at |
 | `report_events` | Reporter-visible timeline | id, report_id, type (created/status_changed/merged), actor_id, from_status, to_status, created_at |

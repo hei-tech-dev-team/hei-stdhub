@@ -14,6 +14,7 @@ const {
       revokeUserSessions,
       disconnectUser,
       resetTwoFactor,
+      setSuspended,
 } = require("../services/sessionService");
 const { eraseAccount } = require("../services/accountDeletion");
 const { twoFactorColumn } = require("../services/twoFactor");
@@ -261,30 +262,7 @@ router.patch("/users/:id/suspension", auth, requirePermission("user:manage", "us
       try {
             const target = await loadManageableTarget(req, res);
             if (!target) return;
-            const client = await db.pool.connect();
-            let updated;
-            try {
-                  await client.query("BEGIN");
-                  const { rows } = await client.query(
-                        `UPDATE users SET suspended_at = CASE WHEN $1 THEN COALESCE(suspended_at, NOW()) END
-                         WHERE id=$2
-                         RETURNING id, ref, suspended_at`,
-                        [suspended, target.id],
-                  );
-                  updated = rows[0];
-                  if (suspended) {
-                        // The new token version also stops a login that is waiting for its 2FA code.
-                        await revokeUserSessions(target.id, "suspended", { client });
-                        await client.query("DELETE FROM push_subscriptions WHERE user_id=$1", [target.id]);
-                  }
-                  await client.query("COMMIT");
-            } catch (err) {
-                  await client.query("ROLLBACK").catch(() => {});
-                  throw err;
-            } finally {
-                  client.release();
-            }
-            if (suspended) disconnectUser(req.app.get("io"), target.id, "suspended");
+            const updated = await setSuspended(target.id, suspended, req.app.get("io"));
             await logAdminAction(req, suspended ? "user.suspend" : "user.unsuspend", target.id, { ref: target.ref });
             res.json(updated);
       } catch (err) {

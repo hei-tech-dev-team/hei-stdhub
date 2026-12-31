@@ -24,6 +24,7 @@ const OWN_ROWS = [
   "DELETE FROM suggestions WHERE student_id = $1",
   "DELETE FROM reports WHERE reporter_id = $1",
   "DELETE FROM report_attachments WHERE uploader_id = $1",
+  "DELETE FROM content_reports WHERE $1 IN (reporter_id, author_id)",
 ];
 
 /**
