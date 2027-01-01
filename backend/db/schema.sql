@@ -64,6 +64,8 @@ CREATE TABLE users (
 
 CREATE INDEX idx_users_deletion ON users(deletion_at) WHERE deletion_at IS NOT NULL;
 CREATE INDEX idx_users_ues_gin ON users USING GIN (ues);
+-- Login ignores case, so "alice" and "Alice" cannot be two members (#182).
+CREATE UNIQUE INDEX idx_users_pseudo_lower ON users (lower(pseudo));
 CREATE INDEX idx_users_pseudo_trgm ON users USING GIN (pseudo gin_trgm_ops);
 CREATE TRIGGER trg_users_updated_at BEFORE UPDATE ON users
   FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
