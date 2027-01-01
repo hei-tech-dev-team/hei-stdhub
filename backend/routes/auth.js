@@ -361,7 +361,7 @@ router.post("/register", validate({ body: registerBody }), async (req, res) => {
     }
 
     const existingPseudo = await client.query(
-      "SELECT id FROM users WHERE pseudo=$1", [capitalize(pseudo)],
+      "SELECT id FROM users WHERE lower(pseudo)=lower($1)", [pseudo],
     );
     if (existingPseudo.rows.length) {
       await client.query("ROLLBACK");
@@ -1079,13 +1079,6 @@ router.post("/verify-invite", validate({ body: { code: text(LIMITS.inviteCode, "
 router.patch("/profile", auth, requirePermission("user:edit", "user"), validate({ body: { pseudo: text(LIMITS.pseudo, "Pseudo requis.") } }), async (req, res) => {
   const { pseudo } = req.body;
   try {
-    const existing = await db.query(
-      "SELECT id FROM users WHERE pseudo=$1 AND id!=$2",
-      [pseudo, req.user.id],
-    );
-    if (existing.rows.length)
-      return res.status(409).json({ error: "Pseudo déjà pris." });
-
     const { rows } = await db.query(
       `UPDATE users SET pseudo=$1 WHERE id=$2
        RETURNING id, ref, nom, prenom, email, pseudo, role, ues, avatar, ${twoFactor.twoFactorColumn("users")}`,
@@ -1094,6 +1087,9 @@ router.patch("/profile", auth, requirePermission("user:edit", "user"), validate(
     invalidateUserCache(req.user.id);
     res.json(openRow(rows[0], USER_FIELDS));
   } catch (err) {
+    if (err.code === "23505")
+      return res.status(409).json({ error: "Pseudo déjà pris." });
+    console.error("ERREUR PATCH /auth/profile:", err.message);
     res.status(500).json({ error: "Erreur serveur." });
   }
 });
