@@ -57,6 +57,7 @@ function refreshSocketConnection() {
 }
 
 function renewPushSubscription() {
+  if (!hasSessionHint()) return;
   import("./push").then(({ subscribeToPush }) => subscribeToPush().catch(() => {})).catch(() => {});
 }
 
@@ -98,9 +99,7 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      if (hasSessionHint()) {
-        renewPushSubscription();
-      }
+      renewPushSubscription();
     }
   });
 }

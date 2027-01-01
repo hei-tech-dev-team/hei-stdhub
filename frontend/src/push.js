@@ -1,5 +1,8 @@
 import api from "./api/axios";
 
+// Already sent to the API since this page was loaded.
+let savedEndpoint = null;
+
 export async function isSubscribedToPush() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
   try {
@@ -23,31 +26,22 @@ export async function subscribeToPush() {
       if (permission !== "granted") return;
     }
 
-    const existing = await reg.pushManager.getSubscription();
-    if (existing) {
-      const { data } = await api.get("/push/vapid-key");
-      if (data.publicKey) {
-        const existingKey = existing.options?.applicationServerKey;
-        if (existingKey) {
-          const expected = urlBase64ToUint8Array(data.publicKey);
-          const match =
-            existingKey instanceof ArrayBuffer
-              ? arrayBuffersEqual(existingKey, expected)
-              : JSON.stringify([...new Uint8Array(existingKey)]) ===
-                JSON.stringify([...expected]);
-          if (match) return;
-        }
-      }
-      await existing.unsubscribe();
-    }
-
     const { data } = await api.get("/push/vapid-key");
-    const sub = await reg.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(data.publicKey),
-    });
+    if (!data.publicKey) return;
+    const applicationServerKey = urlBase64ToUint8Array(data.publicKey);
 
+    let sub = await reg.pushManager.getSubscription();
+    const currentKey = sub?.options?.applicationServerKey;
+    if (sub && !(currentKey && arrayBuffersEqual(currentKey, applicationServerKey))) {
+      await sub.unsubscribe();
+      sub = null;
+    }
+    sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+
+    // Sent even when the browser was already subscribed: the API moves it to the signed-in member.
+    if (sub.endpoint === savedEndpoint) return;
     await api.post("/push/subscribe", { subscription: sub.toJSON() });
+    savedEndpoint = sub.endpoint;
   } catch (err) {
     console.warn("Push subscription failed:", err?.message || err);
   }
@@ -65,12 +59,15 @@ export async function unsubscribeFromPush() {
   if (!("serviceWorker" in navigator)) return;
 
   try {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
+    // Not `ready`, which never settles without a service worker and would block the logout.
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
 
-    await api.delete("/push/subscribe", { data: { endpoint: sub.endpoint } });
+    savedEndpoint = null;
+    // The browser first: it stops receiving even if the API does not answer.
     await sub.unsubscribe();
+    await api.delete("/push/subscribe", { data: { endpoint: sub.endpoint } });
   } catch (err) {
     console.error("unsubscribeFromPush failed:", err);
   }
