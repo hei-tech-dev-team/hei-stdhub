@@ -152,20 +152,23 @@ export function AuthProvider({ children }) {
     import("../socket")
       .then(({ disconnectSocket }) => disconnectSocket())
       .catch(() => {});
-    import("../push")
-      .then(({ unsubscribeFromPush }) =>
-        unsubscribeFromPush()
-          .then(() => setPushSubscribed(false))
-          .catch(() => {}),
-      )
-      .catch(() => {});
     clearAuth();
     setUser(null);
     setFirstLogin(false);
     pushUserId.current = null;
   };
 
+  // Needs the session: call it before closing it.
+  const stopPush = async () => {
+    try {
+      const { unsubscribeFromPush } = await import("../push");
+      await unsubscribeFromPush();
+      setPushSubscribed(false);
+    } catch {}
+  };
+
   const logout = async () => {
+    await stopPush();
     try {
       await authApi.post("/logout");
     } catch {}
@@ -179,6 +182,7 @@ export function AuthProvider({ children }) {
   const logoutAll = async () => {
     try {
       await ensureAccessToken();
+      await stopPush();
       await authApi.post("/logout-all");
     } catch {}
     cleanupLocalSession();

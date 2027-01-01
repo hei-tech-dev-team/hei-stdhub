@@ -894,11 +894,6 @@ export default function MessagePanel({
   }, [messages, isAtBottom]);
 
   useEffect(() => {
-    setShowEmojiPicker(false);
-    setReplyingTo(null);
-  }, [contact.id]);
-
-  useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") setReplyingTo(null); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -1134,14 +1129,10 @@ export default function MessagePanel({
         {socketState && socketState !== "connected" && (
           <div className="absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
             <span className={`w-2 h-2 rounded-full ${
-              socketState === "reconnecting" ? "bg-amber-400 animate-pulse" :
-              socketState === "connect_error" || socketState === "reconnect_failed" ? "bg-red-400" :
-              "bg-gray-400"
+              socketState === "connect_error" ? "bg-red-400" : "bg-gray-400"
             }`} />
             <span className="text-navy/50 text-[10px] font-medium hidden sm:inline">
-              {socketState === "reconnecting" ? "Reconnexion…" :
-               socketState === "connect_error" || socketState === "reconnect_failed" ? "Hors ligne" :
-               "Connexion…"}
+              {socketState === "connect_error" ? "Hors ligne" : "Connexion…"}
             </span>
           </div>
         )}
