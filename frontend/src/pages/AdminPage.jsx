@@ -144,13 +144,9 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    const fetchStats = () => {
-      api.get("/admin/stats").then(({ data }) => setStats(data)).catch(() => {});
-    };
-    fetchStats();
-    const interval = setInterval(fetchStats, 3000);
-    return () => clearInterval(interval);
-  }, []);
+    // No timer: an open page would keep the Neon database awake all month.
+    api.get("/admin/stats").then(({ data }) => setStats(data)).catch(() => {});
+  }, [tab]);
 
   const [showInvModal, setShowInvModal] = useState(false);
   const [invRole, setInvRole] = useState("student");
