@@ -20,6 +20,7 @@ const OWN_ROWS = [
   "DELETE FROM message_reactions WHERE user_id = $1",
   "DELETE FROM global_chat_read WHERE user_id = $1",
   "DELETE FROM chat_favorites WHERE $1 IN (user_id, contact_id)",
+  "DELETE FROM user_blocks WHERE $1 IN (blocker_id, blocked_id)",
   "DELETE FROM pings WHERE $1 IN (sender_id, receiver_id)",
   "DELETE FROM suggestions WHERE student_id = $1",
   "DELETE FROM reports WHERE reporter_id = $1",

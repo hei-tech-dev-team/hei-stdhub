@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import Sidebar from "../components/layout/Sidebar";
 import Navbar from "../components/layout/Navbar";
 import UserAvatar from "../components/ui/UserAvatar";
+import ConfirmModal from "../components/ui/ConfirmModal";
 import ReportContentModal from "../components/reports/ReportContentModal";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -18,6 +19,7 @@ import {
   faBell,
   faCheckCircle,
   faFlag,
+  faBan,
 } from "@fortawesome/free-solid-svg-icons";
 
 const ROLE_CFG = {
@@ -53,6 +55,8 @@ export default function UserProfilePage() {
   const [pingMsg, setPingMsg] = useState("");
   const [visible, setVisible] = useState(false);
   const [reporting, setReporting] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
+  const [blockError, setBlockError] = useState("");
 
   useEffect(() => {
     requestAnimationFrame(() => setVisible(true));
@@ -125,6 +129,18 @@ export default function UserProfilePage() {
     }
   };
 
+  const setBlocked = async (blocked) => {
+    setConfirmingBlock(false);
+    setBlockError("");
+    try {
+      const url = `/messages/blocks/${profile.id}`;
+      const { data } = await (blocked ? api.put(url) : api.delete(url));
+      setProfile((p) => ({ ...p, blocked: data.blocked }));
+    } catch (err) {
+      setBlockError(err.response?.data?.error || "Action impossible, réessayez.");
+    }
+  };
+
   const roleCfg = ROLE_CFG[profile.role] || ROLE_CFG.student;
   const avatarUrl = profile.avatar || null;
 
@@ -189,7 +205,7 @@ export default function UserProfilePage() {
               <h2 className="field-label">Actions</h2>
               <div className="flex flex-col gap-3">
                 <Link
-                  to={`/chat?contact=${profile.id}`}
+                  to={`/chat?contact=${profile.ref}`}
                   className="flex items-center gap-3 px-4 py-3 rounded-xl bg-surface hover:bg-navy/5 transition-colors group"
                 >
                   <FontAwesomeIcon icon={faCommentDots} className="text-navy/50 text-sm shrink-0" />
@@ -256,11 +272,38 @@ export default function UserProfilePage() {
                     </span>
                   </button>
                 )}
+
+                {!isOwnProfile && (
+                  <button
+                    type="button"
+                    onClick={() => (profile.blocked ? setBlocked(false) : setConfirmingBlock(true))}
+                    className="flex items-center gap-3 px-4 py-3 rounded-xl bg-surface hover:bg-navy/5 transition-colors text-left"
+                  >
+                    <FontAwesomeIcon icon={faBan} className="text-navy/50 text-sm shrink-0" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-navy font-medium text-sm">{profile.blocked ? "Débloquer ce membre" : "Bloquer ce membre"}</span>
+                      <span className="block text-gray-500 text-xs mt-0.5">
+                        {profile.blocked ? "Vous ne pouvez plus échanger de messages privés ni de pings" : "Plus de messages privés ni de pings entre vous"}
+                      </span>
+                    </span>
+                  </button>
+                )}
+                {blockError && <p role="alert" className="text-[#B42318] text-xs">{blockError}</p>}
               </div>
             </div>
           </div>
         </main>
       </div>
+      <ConfirmModal
+        open={confirmingBlock}
+        title={`Bloquer ${profile.pseudo} ?`}
+        message="Vous ne pourrez plus vous envoyer de messages privés ni de pings. Le fil et le chat global ne changent pas."
+        confirmLabel="Bloquer"
+        confirmColor="red"
+        icon={faBan}
+        onConfirm={() => setBlocked(true)}
+        onCancel={() => setConfirmingBlock(false)}
+      />
       {reporting && <ReportContentModal kind="user" id={profile.id} onClose={() => setReporting(false)} />}
     </div>
   );

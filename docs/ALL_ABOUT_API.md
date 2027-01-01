@@ -209,6 +209,8 @@ correlation; the frontend keeps the last failed request id for report context.
 | GET | `/favorites` | Yes | Any | List favorite contact IDs |
 | POST | `/favorites` | Yes | Any | Add contact to favorites |
 | DELETE | `/favorites/:contactId` | Yes | Any | Remove contact from favorites |
+| PUT | `/blocks/:userId` | Yes | Any | Block a member: no private message or ping between the two (403). Feed and global chat do not change |
+| DELETE | `/blocks/:userId` | Yes | Any | Unblock a member |
 
 
 ### Supports (`/api/supports`)
@@ -402,6 +404,7 @@ Developer-only (`user:sessions`). Search stays on `GET /api/admin/users`.
 | `sessions` | Revocable refresh sessions | id (UUID), user_id, refresh_token_hash, previous_refresh_token_hash, csrf_token_hash, token_version, user_agent, ip, created_at, last_used_at, expires_at, revoked_at, revoked_reason |
 | `pings` | Peer-to-peer pings | sender_id, receiver_id, status (pending/accepted/refused) |
 | `chat_favorites` | Favorite contacts | user_id, contact_id (PK combo) |
+| `user_blocks` | Blocked members | blocker_id, blocked_id (PK combo), created_at |
 | `reports` | Unified user reports | id, reporter_id, category, description (encrypted), context (JSONB), status, priority, assignee_id, github_issue_url, duplicate_of_id, merged_at, closed_reason, created_at, updated_at, resolved_at, closed_at, origin |
 | `content_reports` | Open reports about content or members | id, reporter_id, kind, target_id, author_id, reason (encrypted), content (encrypted copy), created_at |
 | `report_messages` | Public reporter/dev thread | id, report_id, author_id, author_side, author_role, body (encrypted), copied_from_id, created_at |

@@ -168,6 +168,7 @@ addMinRole("user:read", "student");
 // Self-service account edits (profile, password, avatar) — the handlers
 // only ever target the caller's own row.
 addMinRole("user:edit", "student");
+addMinRole("user:block", "student"); // no private message or ping between the two (#161)
 
 // ============ ADMIN PANEL (routes/admin.js) ============
 // Enumerate the whole user base / invitations (admin panel listing, stats).

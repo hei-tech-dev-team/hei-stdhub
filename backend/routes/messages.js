@@ -11,6 +11,7 @@ const { validate, z, str, text, uuid, count } = require("../middleware/validate"
 const { LIMITS } = require("../../shared/limits");
 const { encrypt, decrypt, openRow, openRows } = require("../services/crypto");
 const { uuidParams } = require("../services/ids");
+const { contactRefusal } = require("../services/blocks");
 
 // Encrypted columns of a message row (content and the quoted reply).
 const MESSAGE_FIELDS = ["content", "reply_to_content"];
@@ -264,7 +265,7 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
           ORDER BY m.created_at DESC
           LIMIT $4
         ) base
-        ORDER BY base.created_at ASC`;
+        ORDER BY base.created_at DESC`;
       params = [before, req.user.id, req.params.userId, msgLimit];
     } else {
       query = `
@@ -310,6 +311,8 @@ router.post("/", auth, requirePermission("message:send", "message"), validate({ 
   try {
     if (!is_global && (await db.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NOT NULL", [receiver_id])).rowCount)
       return res.status(400).json({ error: "Ce compte a été supprimé." });
+    const refusal = is_global ? null : await contactRefusal(req.user.id, receiver_id);
+    if (refusal) return res.status(403).json({ error: refusal });
 
     // A reply may only reference a message the sender is allowed to see:
     // a global message, or one from the current conversation.
@@ -527,7 +530,7 @@ const emitToConversation = (io, msg, event, payload) => {
 };
 
 // add reaction to a message (toggle)
-router.post("/:id/reactions", auth, requirePermission("message:react", "message"), reactionsLimiter, validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
+router.post("/:id/reactions", auth, requirePermission("message:react", "message"), reactionsLimiter, validate({ body: { emoji: text(10, "emoji requis.").regex(/^\p{RGI_Emoji}$/v, "emoji requis.") } }), async (req, res) => {
   const messageId = req.params.id;
   const { emoji } = req.body;
   const userId = req.user.id;
@@ -539,6 +542,10 @@ router.post("/:id/reactions", auth, requirePermission("message:react", "message"
       [messageId, userId],
     );
     if (!visible.length) return res.status(404).json({ error: "Message introuvable." });
+
+    const { is_global, sender_id, receiver_id } = visible[0];
+    const refusal = !is_global && await contactRefusal(userId, sender_id === userId ? receiver_id : sender_id);
+    if (refusal) return res.status(403).json({ error: refusal });
 
     const { rows: existing } = await db.query(
       `SELECT id, emoji FROM message_reactions
@@ -657,6 +664,29 @@ router.delete("/favorites/:contactId", auth, requirePermission("message:favorite
     );
     res.json({ success: true });
   } catch (err) {
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.put("/blocks/:userId", auth, requirePermission("user:block", "user"), async (req, res) => {
+  if (req.params.userId === req.user.id) return res.status(400).json({ error: "Vous ne pouvez pas vous bloquer vous-même." });
+  try {
+    const { rowCount } = await db.query("SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL", [req.params.userId]);
+    if (!rowCount) return res.status(404).json({ error: "Utilisateur introuvable." });
+    await db.query("INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [req.user.id, req.params.userId]);
+    res.json({ blocked: true });
+  } catch (err) {
+    console.error("PUT /messages/blocks:", err.message);
+    res.status(500).json({ error: "Erreur serveur." });
+  }
+});
+
+router.delete("/blocks/:userId", auth, requirePermission("user:block", "user"), async (req, res) => {
+  try {
+    await db.query("DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2", [req.user.id, req.params.userId]);
+    res.json({ blocked: false });
+  } catch (err) {
+    console.error("DELETE /messages/blocks:", err.message);
     res.status(500).json({ error: "Erreur serveur." });
   }
 });

@@ -58,6 +58,7 @@ const SECTIONS = [
      WHERE NOT m.is_global AND $1 IN (m.sender_id, m.receiver_id) ORDER BY m.created_at`, ["content"]],
   ["message_reactions", "SELECT message_id, emoji, created_at FROM message_reactions WHERE user_id = $1 ORDER BY created_at"],
   ["chat_favorites", "SELECT u.pseudo AS contact, f.created_at FROM chat_favorites f JOIN users u ON u.id = f.contact_id WHERE f.user_id = $1 ORDER BY f.created_at"],
+  ["blocked_members", "SELECT u.pseudo AS member, b.created_at FROM user_blocks b JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = $1 ORDER BY b.created_at"],
   ["pings", `SELECT CASE WHEN p.sender_id = $1 THEN 'sent' ELSE 'received' END AS direction, u.pseudo AS contact, p.status, p.created_at, p.responded_at
      FROM pings p JOIN users u ON u.id = CASE WHEN p.sender_id = $1 THEN p.receiver_id ELSE p.sender_id END
      WHERE $1 IN (p.sender_id, p.receiver_id) ORDER BY p.created_at`],
