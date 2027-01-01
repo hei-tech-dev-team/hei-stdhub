@@ -205,7 +205,7 @@ export default function UserProfilePage() {
               <h2 className="field-label">Actions</h2>
               <div className="flex flex-col gap-3">
                 <Link
-                  to={`/chat?contact=${profile.id}`}
+                  to={`/chat?contact=${profile.ref}`}
                   className="flex items-center gap-3 px-4 py-3 rounded-xl bg-surface hover:bg-navy/5 transition-colors group"
                 >
                   <FontAwesomeIcon icon={faCommentDots} className="text-navy/50 text-sm shrink-0" />
