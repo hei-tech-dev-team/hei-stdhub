@@ -340,13 +340,51 @@ uses the separate `hei-stdhub-ci` project, which holds no production data:
 
 ### Database
 
-```bash
-# Backup
-pg_dump "$DATABASE_URL" > backup_$(date +%Y%m%d).sql
+The **Backup** workflow (`.github/workflows/backup.yml`) dumps the production database every night
+at about 02:17 UTC, encrypts it with a public key and sends it to a Cloudflare R2 bucket, on an
+account separate from production. Backups are kept 30 days. GitHub emails a failed run, and
+disables scheduled workflows after 60 days without activity in the repository.
 
-# Restore
-psql "$DATABASE_URL" < backup_20250101.sql
+- **RPO** (data lost at worst): 24 hours. **RTO** (time to be back): about 1 hour.
+- A restore needs two secrets that must be in a password manager, **outside** GitHub, Render and
+  Neon: the backup private key, and `DATA_KEY` (names, emails and messages stay encrypted without it).
+
+#### Setup (once)
+
+1. Cloudflare R2: private bucket `hei-stdhub-backups`. In its settings, add an object lifecycle rule
+   that deletes after 30 days, and a bucket lock rule of 29 days, so a stolen token cannot erase
+   the backups. Create an API token "Object Read & Write" limited to this bucket.
+2. Key pair, with a passphrase:
+   ```bash
+   gpg --quick-generate-key "hei-stdhub-backup" rsa4096 encrypt never
+   gpg --armor --export hei-stdhub-backup                 # public, for GitHub
+   gpg --armor --export-secret-keys hei-stdhub-backup     # private, for the password manager only
+   ```
+3. Read-only database role, on the production database (`\password` asks for the password):
+   ```sql
+   CREATE ROLE backup LOGIN;
+   \password backup
+   GRANT pg_read_all_data TO backup;
+   ```
+4. GitHub, Settings → Environments → `Backup`, limited to the `main` branch, without reviewers:
+   - secrets `BACKUP_DATABASE_URL` (direct URL with the `backup` role), `R2_ENDPOINT`
+     (`https://<account id>.r2.cloudflarestorage.com`), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`;
+   - variables `BACKUP_PUBLIC_KEY`, `R2_BUCKET`.
+5. Actions → Backup → Run workflow, then do the restore below once.
+
+#### Restore (test it once per term)
+
+Always into a **new, empty** Neon database or project, never over production:
+
+```bash
+# File downloaded from the R2 dashboard
+gpg --decrypt 2027-01-31T0217Z.dump.gpg > db.dump
+pg_restore --no-owner --no-acl --exit-on-error --single-transaction -d "$NEW_DATABASE_URL_DIRECT" db.dump
+rm db.dump
+psql "$NEW_DATABASE_URL_DIRECT" -c "SELECT COUNT(*), MAX(created_at) FROM users"
 ```
+
+After a real loss, point `DATABASE_URL` on Render to the new database, with the same `DATA_KEY`.
 
 ### File Storage
 - **Cloudinary**: Assets stored in Cloudinary folders, including private report screenshots (`hei-stdhub-private/reports/`, served only via short-lived signed URLs). No local backup needed.
