@@ -265,7 +265,7 @@ router.get("/private/:userId", auth, requirePermission("message:read", "message"
           ORDER BY m.created_at DESC
           LIMIT $4
         ) base
-        ORDER BY base.created_at ASC`;
+        ORDER BY base.created_at DESC`;
       params = [before, req.user.id, req.params.userId, msgLimit];
     } else {
       query = `
