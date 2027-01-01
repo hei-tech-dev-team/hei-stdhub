@@ -48,6 +48,22 @@ describe("BLOCKING A MEMBER (#161)", function () {
     expect((await call("get", `/messages/private/${student}`, tokens.teacher)).status).to.equal(200);
   });
 
+  it("refuses reactions on their private messages, not on global ones", async () => {
+    const newMessage = async (extra) =>
+      (await db.query("INSERT INTO messages (content, sender_id, receiver_id, is_global) VALUES ('x', $1, $2, $3) RETURNING id",
+        [student, ...extra])).rows[0].id;
+    const react = (id, emoji) => call("post", `/messages/${id}/reactions`, tokens.teacher, { emoji });
+    const privateId = await newMessage([teacher, false]);
+    const globalId = await newMessage([null, true]);
+    try {
+      expect((await react(privateId, "👍")).status).to.equal(403);
+      expect((await react(globalId, "❤️")).status).to.equal(200);
+      expect((await react(globalId, "idiot")).status).to.equal(400);
+    } finally {
+      await db.query("DELETE FROM messages WHERE id = ANY($1::uuid[])", [[privateId, globalId]]);
+    }
+  });
+
   it("tells only the member who blocked", async () => {
     expect((await call("get", "/auth/user/PROF001", tokens.student)).body.blocked).to.equal(true);
     expect((await call("get", "/auth/user/STD25001", tokens.teacher)).body.blocked).to.equal(false);
