@@ -12,6 +12,14 @@ const GLOBAL_CONTACT = {
   isGlobal: true,
 };
 
+const toContact = (u) => ({
+  id: u.id,
+  name: u.pseudo,
+  role: u.role,
+  ref: u.ref,
+  avatar: u.avatar || null,
+});
+
 function showNotification(title, body) {
   if (!("Notification" in window)) return;
   if (Notification.permission !== "granted") return;
@@ -111,26 +119,22 @@ export default function ChatLayout() {
       .then(({ data }) => {
         const usersList = Array.isArray(data) ? data : data?.users;
         if (!Array.isArray(usersList)) return;
-        const formatted = usersList.map((c) => ({
-          id: c.id,
-          name: c.pseudo,
-          role: c.role,
-          ref: c.ref,
-          avatar: c.avatar || null,
-        }));
-        setContacts([GLOBAL_CONTACT, ...formatted]);
+        setContacts([GLOBAL_CONTACT, ...usersList.map(toContact)]);
         if (data.total) setContactTotal(data.total);
-
-        const contactParam = searchParams.get("contact");
-        if (contactParam) {
-          const target = formatted.find((c) => String(c.id) === contactParam);
-          if (target) setActiveContact(target);
-          setSearchParams({}, { replace: true });
-        }
       })
       .catch(console.error);
     fetchUnread();
-  }, [fetchUnread, searchParams, setSearchParams]);
+  }, [fetchUnread]);
+
+  useEffect(() => {
+    const ref = searchParams.get("contact");
+    if (!ref) return;
+    api
+      .get(`/auth/user/${encodeURIComponent(ref)}`)
+      .then(({ data }) => setActiveContact(toContact(data)))
+      .catch(console.error)
+      .finally(() => setSearchParams({}, { replace: true }));
+  }, [searchParams, setSearchParams]);
 
   const markSeen = useCallback(async (contact) => {
     if (contact.isGlobal) {
@@ -188,11 +192,16 @@ export default function ChatLayout() {
         const msgList = Array.isArray(data) ? data : data?.messages;
         if (!Array.isArray(msgList)) return;
         const formatted = msgList.map(formatMsg);
-        messagesRef.current = { ...messagesRef.current, [contact.id]: formatted };
-        setMessages((prev) => ({
+        // Keep the older pages already loaded; ids are in date order (UUIDv7).
+        const merge = (prev) => ({
           ...prev,
-          [contact.id]: formatted,
-        }));
+          [contact.id]: [
+            ...(formatted.length ? prev[contact.id] || [] : []).filter((m) => m.id < formatted[0].id),
+            ...formatted,
+          ],
+        });
+        messagesRef.current = merge(messagesRef.current);
+        setMessages(merge);
       } catch (err) {
         console.error(err);
       } finally {
@@ -263,26 +272,29 @@ export default function ChatLayout() {
   useEffect(() => {
     let cancelled = false;
     let socket;
-    let cleanupListener;
+    let wasDown = false;
 
-    cleanupListener = onConnectionChange((state) => {
+    const cleanupListener = onConnectionChange((state) => {
       setSocketState(state);
-      if (state === "reconnected" || state === "connected") {
-        getSocket().then((s) => {
-          s.emit("user:join", user.id);
-          fetchUnread();
-          if (activeContactRef.current) {
-            markSeen(activeContactRef.current);
-          }
-        }).catch(console.error);
+      if (state !== "connected") {
+        wasDown = true;
+        return;
       }
+      getSocket().then(async (s) => {
+        s.emit("user:join", user.id);
+        fetchUnread();
+        const contact = activeContactRef.current;
+        // Messages sent while the connection was down.
+        if (wasDown) await loadMessages(contact, true);
+        wasDown = false;
+        markSeen(contact);
+      }).catch(console.error);
     });
 
     getSocket()
       .then((s) => {
         if (cancelled) return;
         socket = s;
-        socket.emit("user:join", user.id);
 
         socket.on("message:global", (data) => {
           const msg = formatMsg(data);
@@ -454,7 +466,7 @@ export default function ChatLayout() {
     return () => {
       cancelled = true;
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      if (cleanupListener) cleanupListener();
+      cleanupListener();
       if (socket) {
         socket.off("message:global");
         socket.off("message:private");
@@ -469,7 +481,7 @@ export default function ChatLayout() {
         socket.off("message:reaction");
       }
     };
-  }, [user, formatMsg, fetchUnread, markSeen]);
+  }, [user, formatMsg, fetchUnread, markSeen, loadMessages]);
 
   const deleteMessage = async (messageId) => {
     try {
@@ -573,24 +585,28 @@ export default function ChatLayout() {
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <MessagePanel
-          contact={activeContact}
-          messages={messages[activeContact.id] || []}
-          loading={loadingMessages}
-          onSend={sendMessage}
-          onDelete={deleteMessage}
-          onOpenContacts={() => setShowContactList(true)}
-          isAtBottom={isAtBottom}
-          onAtBottomChange={setIsAtBottom}
-          onScrollToBottom={handleScrollToBottom}
-          onlineUsers={onlineUsers}
-          onLoadOlder={() => loadOlderMessages(activeContact)}
-          typingUsers={typingList}
-          socketState={socketState}
-          onTypingChange={emitTypingThrottled}
-          onReact={handleReact}
-          currentUserId={user.id}  
-        />
+        {/* Nothing to write in until the requested conversation is open: the text would go to the global chat. */}
+        {!searchParams.get("contact") && (
+          <MessagePanel
+            key={activeContact.id}
+            contact={activeContact}
+            messages={messages[activeContact.id] || []}
+            loading={loadingMessages}
+            onSend={sendMessage}
+            onDelete={deleteMessage}
+            onOpenContacts={() => setShowContactList(true)}
+            isAtBottom={isAtBottom}
+            onAtBottomChange={setIsAtBottom}
+            onScrollToBottom={handleScrollToBottom}
+            onlineUsers={onlineUsers}
+            onLoadOlder={() => loadOlderMessages(activeContact)}
+            typingUsers={typingList}
+            socketState={socketState}
+            onTypingChange={emitTypingThrottled}
+            onReact={handleReact}
+            currentUserId={user.id}  
+          />
+        )}
       </div>
     </div>
   );
