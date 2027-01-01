@@ -530,7 +530,7 @@ const emitToConversation = (io, msg, event, payload) => {
 };
 
 // add reaction to a message (toggle)
-router.post("/:id/reactions", auth, requirePermission("message:react", "message"), reactionsLimiter, validate({ body: { emoji: text(10, "emoji requis.") } }), async (req, res) => {
+router.post("/:id/reactions", auth, requirePermission("message:react", "message"), reactionsLimiter, validate({ body: { emoji: text(10, "emoji requis.").regex(/^\p{RGI_Emoji}$/v, "emoji requis.") } }), async (req, res) => {
   const messageId = req.params.id;
   const { emoji } = req.body;
   const userId = req.user.id;
@@ -542,6 +542,10 @@ router.post("/:id/reactions", auth, requirePermission("message:react", "message"
       [messageId, userId],
     );
     if (!visible.length) return res.status(404).json({ error: "Message introuvable." });
+
+    const { is_global, sender_id, receiver_id } = visible[0];
+    const refusal = !is_global && await contactRefusal(userId, sender_id === userId ? receiver_id : sender_id);
+    if (refusal) return res.status(403).json({ error: refusal });
 
     const { rows: existing } = await db.query(
       `SELECT id, emoji FROM message_reactions
