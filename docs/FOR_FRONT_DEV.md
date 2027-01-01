@@ -110,7 +110,7 @@ frontend/src/
 - `twoFactor(action, body)`: profile actions on `/auth/2fa/*`; applies the new session when there is one
 - `register(formData)`: `POST /auth/register`, stores access token in memory, triggers push subscribe
 - `changePassword()`: `PATCH /password` on `authApi` (`/api/auth/password`), applies the replacement session returned by the server
-- `logout()` / `logoutAll()`: revoke server-side sessions, clear local state and socket
+- `logout()` / `logoutAll()`: stop push notifications on this browser (needs the session, so first), revoke server-side sessions, clear local state and socket
 - Refreshes automatically when the access token is about to expire and handles `auth:session-revoked`
 - `dismissOnboarding()`: sets firstLogin false
 

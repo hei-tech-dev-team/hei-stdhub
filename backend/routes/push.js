@@ -21,11 +21,12 @@ router.post("/subscribe", auth, requirePermission("push:subscribe", "push"), val
   const { subscription } = req.body;
 
   try {
-    const { rows } = await db.query(
-      `INSERT INTO push_subscriptions (user_id, endpoint, endpoint_lookup, auth_key, p256dh_key)
+    // A browser belongs to the member signed in on it, never to the previous one too.
+    await db.query(
+      `WITH moved AS (DELETE FROM push_subscriptions WHERE endpoint_lookup = $3 AND user_id <> $1)
+       INSERT INTO push_subscriptions (user_id, endpoint, endpoint_lookup, auth_key, p256dh_key)
        VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (user_id, endpoint_lookup) DO NOTHING
-       RETURNING id`,
+       ON CONFLICT (user_id, endpoint_lookup) DO NOTHING`,
       [
         req.user.id,
         encrypt(subscription.endpoint),

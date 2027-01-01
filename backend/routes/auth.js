@@ -743,6 +743,7 @@ router.post("/logout-all", auth, requirePermission("user:edit", "user"), async (
       "logout_all",
       req.app.get("io"),
     );
+    await db.query("DELETE FROM push_subscriptions WHERE user_id = $1", [req.user.id]);
   } catch (err) {
     console.error("ERREUR /auth/logout-all:", err.message);
     return res.status(500).json({ error: "Erreur serveur." });
