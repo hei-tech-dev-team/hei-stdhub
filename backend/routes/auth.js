@@ -834,8 +834,10 @@ router.post("/forgot-password/send-email", validate({ body: { email: recoveryEma
 router.get("/user/:ref", auth, requirePermission("user:read", "user"), validate({ params: { ref: text(LIMITS.ref).toUpperCase() } }), async (req, res) => {
   try {
     const { rows } = await db.query(
-      "SELECT id, ref, nom, prenom, pseudo, role, avatar FROM users WHERE ref=$1 AND deactivated_at IS NULL",
-      [req.params.ref],
+      `SELECT id, ref, nom, prenom, pseudo, role, avatar,
+              EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = $2 AND b.blocked_id = users.id) AS blocked
+       FROM users WHERE ref=$1 AND deactivated_at IS NULL`,
+      [req.params.ref, req.user.id],
     );
     if (!rows.length)
       return res.status(404).json({ error: "Utilisateur introuvable." });

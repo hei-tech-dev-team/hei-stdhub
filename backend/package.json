@@ -47,7 +47,7 @@
   },
   "overrides": {
     "mocha": {
-      "glob": "^14.0.6",
+      "glob": "^15.0.20",
       "minimatch": "^11.0.8"
     },
     "nodemon": {

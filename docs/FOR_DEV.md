@@ -89,7 +89,7 @@ hei-stdhub-v2/
 │   │   ├── auth.js                      # 18 endpoints — register, login, refresh, sessions, password reset, profile, avatar
 │   │   ├── admin.js                     # 12 endpoints — users, invitations, stats, class upgrade
 │   │   ├── supports.js                  # 3 endpoints — external links CRUD
-│   │   ├── messages.js                  # 14 endpoints — chat, search, upload, favorites, seen, unread
+│   │   ├── messages.js                  # 16 endpoints — chat, search, upload, favorites, blocks, seen, unread
 │   │   ├── suggestions.js               # 5 endpoints — submit, list, patch, confirm, report
 │   │   ├── reports.js                   # 7 endpoints — reporter reports, private screenshots, replies
 │   │   ├── moderation.js                # 3 endpoints — content reports by members, admin queue

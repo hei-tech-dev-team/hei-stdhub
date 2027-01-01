@@ -204,7 +204,7 @@ describe("formatMessageTime", () => {
     const d = new Date();
     d.setDate(d.getDate() - 10);
     const result = formatMessageTime(d);
-    expect(result).to.match(/^\d{1,2} [a-zéû]+\.? \d{2}:\d{2}$/i);
+    expect(result).to.match(/^\d{1,2} [a-zéû]+\.?( \d{4})? \d{2}:\d{2}$/i);
   });
 
   it("includes full date for previous year", () => {
