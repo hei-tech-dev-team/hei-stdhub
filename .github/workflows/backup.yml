@@ -1,0 +1,48 @@
+name: Backup
+
+# Every night: dump of the production database, encrypted, sent to Cloudflare R2 (#191).
+# Setup and restore: docs/FOR_OPS.md, "Backup & Recovery".
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: backup
+
+jobs:
+  database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Backup
+    env:
+      PUBLIC_KEY: ${{ vars.BACKUP_PUBLIC_KEY }}
+    steps:
+      - name: Dump and encrypt
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${DATABASE_URL:?missing}" "${PUBLIC_KEY:?missing}"
+          cd "$RUNNER_TEMP"
+          docker run --rm -e DATABASE_URL postgres:18 \
+            sh -c 'pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl' > db.dump
+          # An empty or cut dump must fail here, not on the day it is needed.
+          # Not `grep -q`: it closes the pipe early, and pipefail then fails the step.
+          docker run --rm -i postgres:18 pg_restore --list < db.dump | grep "TABLE DATA public users" > /dev/null
+          # Public key only: nothing on GitHub can read a backup.
+          printf '%s\n' "$PUBLIC_KEY" > key.asc
+          gpg --batch --trust-model always --recipient-file key.asc --output db.dump.gpg --encrypt db.dump
+          rm db.dump
+      - name: Upload to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          aws s3 cp "$RUNNER_TEMP/db.dump.gpg" "s3://${R2_BUCKET:?missing}/db/$(date -u +%Y-%m-%dT%H%MZ).dump.gpg" \
+            --endpoint-url "${R2_ENDPOINT:?missing}" --only-show-errors
